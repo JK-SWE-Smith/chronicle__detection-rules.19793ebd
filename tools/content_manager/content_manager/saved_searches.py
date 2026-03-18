@@ -66,7 +66,7 @@ class SavedSearchConfigEntry(pydantic.BaseModel):
   create_time: str | None
   update_time: str | None
   description: str | None
-  query: str
+  query: str = ""
   sharing_mode: SHARING_MODES | None
   query_type: str | None
   placeholder_names: list[str] | None
