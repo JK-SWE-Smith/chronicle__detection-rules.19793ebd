@@ -76,12 +76,6 @@ def parse_stream(
       # doesn't generate any results.
       if len(line.split("{", 1)) < 2 and len(line.rsplit("}", 1)) < 2:
         continue
-
-      # Trim all characters before first opening brace, and after last closing
-      # brace. Example:
-      #   Input:  "  {'key1': 'value1'},  "
-      #   Output: "{'key1': 'value1'}"
-      json_string = "{" + line.split("{", 1)[1].rsplit("}", 1)[0] + "}"
       yield json.loads(json_string)
 
   except Exception as e:  # pylint: disable=broad-except
