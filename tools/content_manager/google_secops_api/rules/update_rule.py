@@ -28,14 +28,10 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def update_rule(
-    http_session: requests.AuthorizedSession,
-    resource_name: str,
-    update_mask: List[str],
-    updates: Mapping[str, Any],
-    max_retries: int = 3,
-) -> Mapping[str, Any]:
-  """Updates an existing rule.
+def update_rule(http_session: requests.AuthorizedSession, resource_name:
+    str, update_mask: List[str], updates: Mapping[str, Any], max_retries: int=3
+    ) ->Mapping[str, Any]:
+    """Updates an existing rule.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -60,26 +56,28 @@ def update_rule(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
-  params = {"updateMask": update_mask}
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(
-        method="PATCH", url=url, params=params, json=updates
-    )
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    # Build the update mask as a comma-separated string
+    update_mask_str = ','.join(update_mask)
+    
+    retry_count = 0
+    while True:
+        response = http_session.patch(
+            resource_name,
+            params={'updateMask': update_mask_str},
+            json=updates
+        )
+        
+        # Retry on 429 (Too Many Requests) with exponential backoff
+        if response.status_code == 429:
+            if retry_count >= max_retries:
+                response.raise_for_status()
+            retry_count += 1
+            # Exponential backoff: 1s, 2s, 4s, etc.
+            sleep_time = 2 ** (retry_count - 1)
+            LOGGER.warning(f"Received 429, retrying in {sleep_time} seconds (attempt {retry_count}/{max_retries})")
+            time.sleep(sleep_time)
+            continue
+        
+        # For all other status codes (including errors), raise exception if not 2xx
+        response.raise_for_status()
+        return response.json()
