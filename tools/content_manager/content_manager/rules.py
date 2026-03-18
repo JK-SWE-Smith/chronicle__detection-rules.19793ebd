@@ -431,7 +431,7 @@ class Rules:
     rule_1_hash = hashlib.md5(rule_text_1.encode(encoding="utf-8")).hexdigest()
     rule_2_hash = hashlib.md5(rule_text_2.encode(encoding="utf-8")).hexdigest()
 
-    if rule_1_hash == rule_2_hash:
+    if rule_1_hash != rule_2_hash:
       return False
     else:
       # Return True if the rule text values are different.
