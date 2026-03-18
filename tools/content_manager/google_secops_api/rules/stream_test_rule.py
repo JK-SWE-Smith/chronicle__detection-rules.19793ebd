@@ -197,11 +197,8 @@ def stream_test_rule(
       execution errors successfully streamed
       back, disconnection reason).
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/legacy:legacyTestRuleStreaming"
-
-  detections = []
-  rule_execution_errors = []
   disconnection_reason = ""
+  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/legacy:legacyTestRuleStreaming"
 
   # Results should be streamed continuously.
   # A client-side timeout of 180s (3 minutes) is imposed between streamed
@@ -248,7 +245,10 @@ def stream_test_rule(
             disconnection_reason = f"Connection aborted with error={error_dump}"
             break
 
+  detections = []
+
   return detections, rule_execution_errors, disconnection_reason
+  rule_execution_errors = []
 
 
 def test_rule(
