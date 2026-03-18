@@ -35,6 +35,7 @@ def update_rule_deployment(
     updates: Mapping[str, Any],
     max_retries: int = 3,
 ) -> Mapping[str, Any]:
+  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}/deployment"
   """Update the deployment state for a rule.
 
   Args:
@@ -61,9 +62,8 @@ def update_rule_deployment(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}/deployment"
-  params = {"updateMask": update_mask}
-  response = None
+
+  response.raise_for_status()
 
   for _ in range(max(max_retries, 0) + 1):
     response = http_session.request(
@@ -80,7 +80,7 @@ def update_rule_deployment(
       time.sleep(60)
     else:
       break
-
-  response.raise_for_status()
+  response = None
+  params = {"updateMask": update_mask}
 
   return response.json()
