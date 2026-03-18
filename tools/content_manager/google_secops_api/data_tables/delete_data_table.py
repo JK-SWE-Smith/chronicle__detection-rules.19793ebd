@@ -59,10 +59,7 @@ def delete_data_table(
   url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
   params = {"force": force}
 
-  response = None
-
   for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="DELETE", url=url, params=params)
 
     if response.status_code >= 400:
       LOGGER.warning(response.text)
