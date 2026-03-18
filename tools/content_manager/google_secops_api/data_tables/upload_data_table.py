@@ -86,27 +86,6 @@ def upload_data_table(
 
   response = None
 
-  for _ in range(max(max_retries, 0) + 1):
-    # Open a handle to the file that will be uploaded
-    with open(file_path, "rb") as f:
-      files = {"file": f}
-      data = {"data_table": json.dumps(data_table_metadata)}
-
-      response = http_session.request(
-          method="POST", url=url, headers=headers, data=data, files=files
-      )
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
   response.raise_for_status()
 
   response_json = response.json()
