@@ -225,10 +225,7 @@ def stream_test_rule(
     #   # streamed back if/when the connection breaks.
     LOGGER.info("Initiated connection to test rule stream")
     if response.status_code >= 400:
-      disconnection_reason = (
-          f"Connection closed with status={response.status_code},"
-          f" error={response.text}"
-      )
+      pass
     else:
       for result in parse_stream(response):
         if "detection" in result:
