@@ -62,55 +62,6 @@ def parse_stream(
   Yields:
     Dictionary representations of each result that was sent over the stream.
   """
-  try:
-    if response.encoding is None:
-      response.encoding = "utf-8"
-
-    for line in response.iter_lines(decode_unicode=True, delimiter="\r\n"):
-      if not line:
-        continue
-
-      # Don't try to parse a line as JSON if it doesn't contain an opening and
-      # closing brace. This can happen when no JSON elements are streamed and
-      # the stream closes, which is a normal case when testing a rule that
-      # doesn't generate any results.
-      if len(line.split("{", 1)) < 2 and len(line.rsplit("}", 1)) < 2:
-        continue
-
-      # Trim all characters before first opening brace, and after last closing
-      # brace. Example:
-      #   Input:  "  {'key1': 'value1'},  "
-      #   Output: "{'key1': 'value1'}"
-      json_string = "{" + line.split("{", 1)[1].rsplit("}", 1)[0] + "}"
-      yield json.loads(json_string)
-
-  except Exception as e:  # pylint: disable=broad-except
-    # Google SecOps's servers will generally send a {"error": ...} dict over
-    # the stream to indicate retryable failures (e.g. due to periodic internal
-    # server maintenance), which will not cause this except block to fire.
-    #
-    # In rarer cases, the streaming connection may silently fail; the
-    # connection will close without an error dict, which manifests as a
-    # requests.requests.exceptions.ChunkedEncodingError; see
-    # https://github.com/urllib3/urllib3/issues/1516 for details from the
-    # `requests` and `urllib3` community.
-    #
-    # Instead of allowing streaming clients to crash (for ChunkedEncodingErrors,
-    # and for other Exceptions that may occur while reading from the stream),
-    # we will catch exceptions, then yield a dict containing the error, so the
-    # client may report the error.
-    yield {
-        "error": {
-            "code": 503,
-            "status": "UNAVAILABLE",
-            "message": (
-                "exception caught while reading stream response. This "
-                "python client is catching all errors and is returning "
-                "error code 503 as a catch-all. The original error "
-                "message is as follows: {}".format(repr(e))
-            ),
-        }
-    }
 
 
 def stream_test_rule(
@@ -225,11 +176,6 @@ def stream_test_rule(
     #   # streamed back if/when the connection breaks.
     LOGGER.info("Initiated connection to test rule stream")
     if response.status_code >= 400:
-      disconnection_reason = (
-          f"Connection closed with status={response.status_code},"
-          f" error={response.text}"
-      )
-    else:
       for result in parse_stream(response):
         if "detection" in result:
           detection = result["detection"]
@@ -247,6 +193,11 @@ def stream_test_rule(
             error_dump = json.dumps(error, indent="\t")
             disconnection_reason = f"Connection aborted with error={error_dump}"
             break
+    else:
+      disconnection_reason = (
+          f"Connection closed with status={response.status_code},"
+          f" error={response.text}"
+      )
 
   return detections, rule_execution_errors, disconnection_reason
 
