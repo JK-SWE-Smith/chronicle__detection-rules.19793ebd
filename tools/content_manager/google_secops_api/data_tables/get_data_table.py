@@ -28,12 +28,9 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def get_data_table(
-    http_session: requests.AuthorizedSession,
-    resource_name: str,
-    max_retries: int = 3,
-) -> Mapping[str, Any]:
-  """Retrieves a data table.
+def get_data_table(http_session: requests.AuthorizedSession, resource_name:
+    str, max_retries: int=3) ->Mapping[str, Any]:
+    """Retrieves a data table.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -52,23 +49,38 @@ def get_data_table(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="GET", url=url)
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    # Base URL for Google Chronicle API
+    base_url = "https://chronicle.googleapis.com/"
+    
+    # Construct the full URL
+    # The resource_name format is: projects/{project}/locations/{location}/instances/{instance}/dataTables/{data_table_name}
+    url = f"{base_url}v1alpha/{resource_name}"
+    
+    retry_count = 0
+    backoff_factor = 1  # Start with 1 second delay
+    
+    while retry_count <= max_retries:
+        try:
+            response = http_session.get(url)
+            
+            # Check for retryable status codes (429 Too Many Requests)
+            if response.status_code == 429 and retry_count < max_retries:
+                retry_count += 1
+                sleep_time = backoff_factor * (2 ** (retry_count - 1))  # Exponential backoff
+                LOGGER.warning(f"Received 429, retrying in {sleep_time} seconds (attempt {retry_count}/{max_retries})")
+                time.sleep(sleep_time)
+                continue
+            
+            # For other errors or successful responses, raise or return
+            response.raise_for_status()
+            return response.json()
+            
+        except requests.exceptions.HTTPError:
+            # Re-raise HTTP errors (non-retryable ones will propagate)
+            raise
+        except requests.exceptions.JSONDecodeError:
+            # Re-raise JSON decode errors
+            raise
+    
+    # If we've exhausted retries
+    raise requests.exceptions.HTTPError(f"Failed after {max_retries} retries")
