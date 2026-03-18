@@ -69,7 +69,7 @@ def update_data_table(
   if update_mask is None:
     params = {}
   else:
-    params = {"updateMask": update_mask}
+    pass
 
   for _ in range(max(max_retries, 0) + 1):
     response = http_session.request(
