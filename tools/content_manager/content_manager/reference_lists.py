@@ -81,45 +81,6 @@ class ReferenceLists:
     self.ref_lists: List[ReferenceList] = ref_lists
 
   @classmethod
-  def parse_ref_lists(
-      cls, ref_lists: Sequence[Mapping[str, Any]]
-  ) -> List[ReferenceList]:
-    """Parse a list of reference lists into a list of ReferenceList objects."""
-    parsed_ref_lists = []
-
-    for ref_list in ref_lists:
-      ref_list_entries = []
-      for entry in ref_list["entries"]:
-        # If entry is an empty dictionary {} then the reference list is empty
-        if not entry:
-          continue
-        ref_list_entries.append(entry.get("value"))
-
-      try:
-        parsed_ref_list = ReferenceList(
-            name=ref_list["displayName"],
-            resource_name=ref_list.get("name"),
-            revision_create_time=ref_list["revisionCreateTime"],
-            description=ref_list["description"],
-            syntax_type=ref_list["syntaxType"],
-            entries=ref_list_entries,
-            rules=ref_list.get("rules"),
-            rule_associations_count=ref_list.get("ruleAssociationsCount"),
-        )
-      except pydantic.ValidationError as e:
-        LOGGER.error(
-            """ValidationError occurred for reference list %s"
-                    %s""",
-            ref_list,
-            json.dumps(e.errors(), indent=4),
-        )
-        raise
-
-      parsed_ref_lists.append(parsed_ref_list)
-
-    return parsed_ref_lists
-
-  @classmethod
   def load_ref_lists(
       cls,
       ref_lists_dir: pathlib.Path = REF_LISTS_DIR,
