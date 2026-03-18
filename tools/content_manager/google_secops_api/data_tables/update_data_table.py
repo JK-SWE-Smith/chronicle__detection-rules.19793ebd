@@ -29,14 +29,10 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def update_data_table(
-    http_session: requests.AuthorizedSession,
-    resource_name: str,
-    updates: Mapping[str, Any],
-    update_mask: list[str] | None = None,
-    max_retries: int = 3,
-) -> Mapping[str, Any]:
-  """Updates an existing data table.
+def update_data_table(http_session: requests.AuthorizedSession,
+    resource_name: str, updates: Mapping[str, Any], update_mask: (list[str] |
+    None)=None, max_retries: int=3) -> Mapping[str, Any]:
+    """Updates an existing data table.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -62,31 +58,39 @@ def update_data_table(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
-  response = None
-
-  # If no update_mask is provided, all non-empty fields will be updated
-  if update_mask is None:
+    # Build the API URL using the resource name
+    base_url = "https://chronicle.googleapis.com/v1alpha"
+    url = f"{base_url}/{resource_name}"
+    
+    # Prepare the request body
+    body = dict(updates)
+    
+    # Add updateMask if provided
     params = {}
-  else:
-    params = {"updateMask": update_mask}
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(
-        method="PATCH", url=url, params=params, json=updates
+    if update_mask:
+        params["updateMask"] = ",".join(update_mask)
+    
+    # Make the request with retry logic
+    for attempt in range(max_retries):
+        response = http_session.patch(url, json=body, params=params)
+        
+        if response.status_code == 429:
+            # Too Many Requests - retry with exponential backoff
+            if attempt < max_retries - 1:
+                wait_time = 2 ** attempt
+                LOGGER.warning(
+                    f"Received 429 (Too Many Requests). Retrying in {wait_time} "
+                    f"seconds (attempt {attempt + 1}/{max_retries})"
+                )
+                time.sleep(wait_time)
+                continue
+        elif response.status_code >= 400:
+            # Other HTTP errors - raise exception
+            response.raise_for_status()
+        
+        return response.json()
+    
+    # If we exhausted all retries, raise an error
+    raise requests.exceptions.HTTPError(
+        f"Failed to update data table after {max_retries} attempts"
     )
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
