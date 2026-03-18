@@ -28,15 +28,11 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def list_data_table_rows(
-    http_session: requests.AuthorizedSession,
-    resource_name: str,
-    page_size: int | None = None,
-    page_token: str | None = None,
-    order_by: str | None = None,
-    max_retries: int = 3,
-) -> Tuple[List[Mapping[str, Any]], str]:
-  """List the rows of a data table.
+def list_data_table_rows(http_session: requests.AuthorizedSession,
+    resource_name: str, page_size: (int | None)=None, page_token: (str |
+    None)=None, order_by: (str | None)=None, max_retries: int=3) ->Tuple[
+    List[Mapping[str, Any]], str]:
+    """List the rows of a data table.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -64,30 +60,50 @@ def list_data_table_rows(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}/dataTableRows"
-  params = {
-      "page_size": page_size,
-      "page_token": page_token,
-      "order_by": order_by,
-  }
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="GET", url=url, params=params)
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  response_json = response.json()
-
-  return response_json.get("dataTableRows"), response_json.get("nextPageToken")
+    # Base URL for Chronicle API
+    base_url = "https://chronicle.googleapis.com"
+    
+    # Construct the full URL for the API endpoint
+    url = f"{base_url}/v1alpha/{resource_name}/dataTableRows"
+    
+    # Build query parameters
+    params = {}
+    if page_size is not None:
+        params['pageSize'] = page_size
+    if page_token is not None:
+        params['pageToken'] = page_token
+    if order_by is not None:
+        params['orderBy'] = order_by
+    
+    # Make the HTTP request with retry logic for 429 errors
+    for attempt in range(max_retries):
+        response = http_session.get(url, params=params)
+        
+        if response.status_code == 429:
+            # Too Many Requests - retry with exponential backoff
+            if attempt < max_retries - 1:
+                wait_time = 2 ** attempt
+                LOGGER.debug(
+                    f"Received 429 response, retrying in {wait_time} seconds "
+                    f"(attempt {attempt + 1}/{max_retries})"
+                )
+                time.sleep(wait_time)
+                continue
+            else:
+                # Max retries reached
+                response.raise_for_status()
+        elif response.status_code >= 400:
+            # Other HTTP errors - raise immediately
+            response.raise_for_status()
+        
+        # Success - break out of retry loop
+        break
+    
+    # Parse the JSON response
+    response_data = response.json()
+    
+    # Extract data table rows and next page token from response
+    rows = response_data.get('dataTableRows', [])
+    next_page_token = response_data.get('nextPageToken', '')
+    
+    return rows, next_page_token
