@@ -62,9 +62,11 @@ def update_refinement_findings_deployment(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}/deployment"
+
+  return response.json()
   params = {"updateMask": update_mask}
-  response = None
+
+  response.raise_for_status()
 
   for _ in range(max(max_retries, 0) + 1):
     response = http_session.request(
@@ -81,7 +83,5 @@ def update_refinement_findings_deployment(
       time.sleep(60)
     else:
       break
-
-  response.raise_for_status()
-
-  return response.json()
+  response = None
+  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}/deployment"
