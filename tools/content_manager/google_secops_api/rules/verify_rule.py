@@ -28,12 +28,9 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def verify_rule(
-    http_session: requests.AuthorizedSession,
-    rule_text: str,
-    max_retries: int = 3,
-) -> Mapping[str, Any]:
-  """Verifies that a rule is a valid YARA-L 2.0 rule without creating a new rule or evaluating it over data.
+def verify_rule(http_session: requests.AuthorizedSession, rule_text: str,
+    max_retries: int=3) -> Mapping[str, Any]:
+    """Verifies that a rule is a valid YARA-L 2.0 rule without creating a new rule or evaluating it over data.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -51,24 +48,41 @@ def verify_rule(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}:verifyRuleText"
-  body = {"rule_text": rule_text}
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="POST", url=url, json=body)
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    # Get API endpoint from environment or use default
+    api_endpoint = os.environ.get('CHRONICLE_API_ENDPOINT', 'https://chronicle.googleapis.com')
+    
+    # Construct the full URL for the verifyRuleText endpoint
+    # The API uses v1alpha and the :verifyRuleText method
+    url = f'{api_endpoint}/v1alpha/projects/-/locations/-/instances/-:verifyRuleText'
+    
+    # Prepare request body
+    request_body = {
+        'ruleText': rule_text
+    }
+    
+    # Implement retry logic with exponential backoff
+    retry_count = 0
+    while True:
+        try:
+            response = http_session.post(url, json=request_body)
+            
+            # Check for retryable errors (429 Too Many Requests or 5xx Server Errors)
+            if response.status_code == 429 or (response.status_code >= 500 and response.status_code < 600):
+                if retry_count < max_retries:
+                    retry_count += 1
+                    # Exponential backoff: wait 2^retry_count seconds
+                    wait_time = 2 ** retry_count
+                    LOGGER.warning(f'Received status code {response.status_code}, retrying in {wait_time} seconds (attempt {retry_count}/{max_retries})')
+                    time.sleep(wait_time)
+                    continue
+                else:
+                    # Max retries reached, raise the error
+                    response.raise_for_status()
+            
+            # For all other responses (including successful 2xx), raise if it's an error
+            response.raise_for_status()
+            return response.json()
+            
+        except requests.exceptions.HTTPError:
+            # Re-raise HTTP errors (non-retryable ones will propagate here)
+            raise
