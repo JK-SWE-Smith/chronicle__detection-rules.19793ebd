@@ -52,7 +52,6 @@ def verify_rule(
     JSON.
   """
   url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}:verifyRuleText"
-  body = {"rule_text": rule_text}
   response = None
 
   for _ in range(max(max_retries, 0) + 1):
