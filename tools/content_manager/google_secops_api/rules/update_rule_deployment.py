@@ -28,14 +28,10 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def update_rule_deployment(
-    http_session: requests.AuthorizedSession,
-    resource_name: str,
-    update_mask: List[str],
-    updates: Mapping[str, Any],
-    max_retries: int = 3,
-) -> Mapping[str, Any]:
-  """Update the deployment state for a rule.
+def update_rule_deployment(http_session: requests.AuthorizedSession,
+    resource_name: str, update_mask: List[str], updates: Mapping[str, Any],
+    max_retries: int=3) -> Mapping[str, Any]:
+    """Update the deployment state for a rule.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -61,26 +57,31 @@ def update_rule_deployment(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}/deployment"
-  params = {"updateMask": update_mask}
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(
-        method="PATCH", url=url, params=params, json=updates
-    )
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    # Construct the update mask as a comma-separated string
+    mask_string = ",".join(update_mask)
+    
+    # Build the request URL with the update mask as a query parameter
+    url = f"{resource_name}?updateMask={mask_string}"
+    
+    # Initialize retry counter
+    retries = 0
+    
+    # Attempt the PATCH request with retry logic for rate limiting
+    while True:
+        response = http_session.patch(url, json=updates)
+        
+        if response.status_code == 429:
+            retries += 1
+            if retries > max_retries:
+                response.raise_for_status()
+                break
+            # Exponential backoff: wait 2^retries seconds before retrying
+            wait_time = 2 ** retries
+            LOGGER.warning(
+                f"Received 429 (Too Many Requests). Retrying in {wait_time} "
+                f"seconds. Retry {retries}/{max_retries}."
+            )
+            time.sleep(wait_time)
+        else:
+            response.raise_for_status()
+            return response.json()
