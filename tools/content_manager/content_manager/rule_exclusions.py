@@ -95,64 +95,6 @@ class RuleExclusions:
     self.rule_exclusions: list[RuleExclusion] = rule_exclusions
 
   @classmethod
-  def parse_rule_exclusion(
-      cls, rule_exclusion: Mapping[str, Any]
-  ) -> RuleExclusion:
-    """Parse a rule exclusion into a RuleExclusion object."""
-    # Set enabled and archived options based on the rule exclusion's current
-    # state in Google SecOps.
-    if rule_exclusion["deployment_state"].get("enabled") is not True:
-      rule_exclusion["deployment_state"]["enabled"] = False
-
-    if rule_exclusion["deployment_state"].get("archived") is not True:
-      rule_exclusion["deployment_state"]["archived"] = False
-
-    if rule_exclusion["deployment_state"].get("detectionExclusionApplication"):
-      exclusion_applications = {
-          "curated_rule_sets": (
-              rule_exclusion["deployment_state"][
-                  "detectionExclusionApplication"
-              ].get("curatedRuleSets")
-          ),
-          "curated_rules": (
-              rule_exclusion["deployment_state"][
-                  "detectionExclusionApplication"
-              ].get("curatedRules")
-          ),
-      }
-    else:
-      exclusion_applications = {
-          "curated_rule_sets": None,
-          "curated_rules": None,
-      }
-
-    try:
-      parsed_rule_exclusion = RuleExclusion(
-          name=rule_exclusion["displayName"],
-          resource_name=rule_exclusion.get("name"),
-          type=rule_exclusion["type"],
-          create_time=rule_exclusion["createTime"],
-          update_time=rule_exclusion["updateTime"],
-          query=rule_exclusion["query"],
-          enabled=rule_exclusion["deployment_state"]["enabled"],
-          archived=rule_exclusion["deployment_state"]["archived"],
-          deployment_state_update_time=rule_exclusion["deployment_state"][
-              "updateTime"
-          ],
-          exclusion_applications=exclusion_applications,
-      )
-    except pydantic.ValidationError as e:
-      LOGGER.error(
-          """ValidationError occurred for rule exclusion %s"
-          %s""",
-          rule_exclusion,
-          json.dumps(e.errors(), indent=4),
-      )
-      raise
-
-    return parsed_rule_exclusion
-
-  @classmethod
   def parse_rule_exclusions(
       cls, rule_exclusions: Sequence[Mapping[str, Any]]
   ) -> list[RuleExclusion]:
@@ -297,49 +239,6 @@ class RuleExclusions:
             f"Rule exclusion config error for {rule_exclusion_name}. Rule"
             " exclusion cannot be both enabled and archived."
         )
-
-  def dump_rule_exclusion_config(self):
-    """Dump the configuration and metadata for a collection of rule exclusions."""
-    rule_exclusion_config = {}
-
-    for rule_exclusion in self.rule_exclusions:
-      try:
-        rule_exclusion_config_entry = RuleExclusionConfigEntry(
-            name=rule_exclusion.name,
-            resource_name=rule_exclusion.resource_name,
-            type=rule_exclusion.type,
-            create_time=rule_exclusion.create_time,
-            update_time=rule_exclusion.update_time,
-            query=rule_exclusion.query,
-            enabled=rule_exclusion.enabled,
-            archived=rule_exclusion.archived,
-            deployment_state_update_time=rule_exclusion.deployment_state_update_time,
-            exclusion_applications=rule_exclusion.exclusion_applications,
-        )
-      except pydantic.ValidationError as e:
-        LOGGER.error(
-            """ValidationError occurred for rule exclusion config entry %s"
-                    %s""",
-            rule_exclusion,
-            json.dumps(e.errors(), indent=4),
-        )
-        raise
-
-      rule_exclusion_config[rule_exclusion.name] = (
-          rule_exclusion_config_entry.model_dump(exclude={"name"})
-      )
-
-    LOGGER.info(
-        "Writing rule exclusion config to %s", RULE_EXCLUSIONS_CONFIG_FILE
-    )
-    with open(
-        RULE_EXCLUSIONS_CONFIG_FILE, "w", encoding="utf-8"
-    ) as rule_exclusion_config_file:
-      yaml.dump(
-          rule_exclusion_config,
-          rule_exclusion_config_file,
-          sort_keys=True,
-      )
 
   @classmethod
   def get_remote_rule_exclusions(
