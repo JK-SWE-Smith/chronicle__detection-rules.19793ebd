@@ -55,20 +55,6 @@ def verify_rule(
   body = {"rule_text": rule_text}
   response = None
 
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="POST", url=url, json=body)
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
   response.raise_for_status()
 
   return response.json()
