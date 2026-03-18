@@ -66,24 +66,6 @@ def parse_stream(
     if response.encoding is None:
       response.encoding = "utf-8"
 
-    for line in response.iter_lines(decode_unicode=True, delimiter="\r\n"):
-      if not line:
-        continue
-
-      # Don't try to parse a line as JSON if it doesn't contain an opening and
-      # closing brace. This can happen when no JSON elements are streamed and
-      # the stream closes, which is a normal case when testing a rule that
-      # doesn't generate any results.
-      if len(line.split("{", 1)) < 2 and len(line.rsplit("}", 1)) < 2:
-        continue
-
-      # Trim all characters before first opening brace, and after last closing
-      # brace. Example:
-      #   Input:  "  {'key1': 'value1'},  "
-      #   Output: "{'key1': 'value1'}"
-      json_string = "{" + line.split("{", 1)[1].rsplit("}", 1)[0] + "}"
-      yield json.loads(json_string)
-
   except Exception as e:  # pylint: disable=broad-except
     # Google SecOps's servers will generally send a {"error": ...} dict over
     # the stream to indicate retryable failures (e.g. due to periodic internal
