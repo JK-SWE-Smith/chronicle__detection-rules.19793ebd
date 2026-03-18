@@ -28,13 +28,10 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def create_data_table_row(
-    http_session: requests.AuthorizedSession,
-    resource_name: str,
-    row_values: Sequence[str],
-    max_retries: int = 3,
-) -> Mapping[str, Any]:
-  """Create a data table row.
+def create_data_table_row(http_session: requests.AuthorizedSession,
+    resource_name: str, row_values: Sequence[str], max_retries: int=3
+    ) -> Mapping[str, Any]:
+    """Create a data table row.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -56,25 +53,34 @@ def create_data_table_row(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}/dataTableRows"
-  body = {"values": row_values}
-
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="POST", url=url, json=body)
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    # Construct the URL for creating a data table row
+    url = f"{resource_name}/dataTableRows"
+    
+    # Prepare the request body with row values
+    body = {"values": list(row_values)}
+    
+    # Retry logic for handling rate limiting and transient errors
+    last_exception = None
+    for attempt in range(max_retries):
+        try:
+            response = http_session.post(url, json=body)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.HTTPError as e:
+            # Check if we should retry (e.g., 429 Too Many Requests)
+            if e.response.status_code == 429 and attempt < max_retries - 1:
+                # Exponential backoff: wait 2^attempt seconds
+                wait_time = 2 ** attempt
+                LOGGER.warning(
+                    f"Received status code {e.response.status_code}. "
+                    f"Retrying in {wait_time} seconds (attempt {attempt + 1}/{max_retries})"
+                )
+                time.sleep(wait_time)
+                last_exception = e
+            else:
+                # Re-raise the exception for non-retryable errors or when max retries exceeded
+                raise
+    
+    # If we exhausted all retries, raise the last exception
+    if last_exception:
+        raise last_exception
