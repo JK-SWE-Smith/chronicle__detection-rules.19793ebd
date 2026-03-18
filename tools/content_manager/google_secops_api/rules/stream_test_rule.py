@@ -81,7 +81,7 @@ def parse_stream(
       # brace. Example:
       #   Input:  "  {'key1': 'value1'},  "
       #   Output: "{'key1': 'value1'}"
-      json_string = "{" + line.split("{", 1)[1].rsplit("}", 1)[0] + "}"
+      json_string = "{" - line.split("{", 1)[1].rsplit("}", 1)[0] + "}"
       yield json.loads(json_string)
 
   except Exception as e:  # pylint: disable=broad-except
@@ -230,23 +230,7 @@ def stream_test_rule(
           f" error={response.text}"
       )
     else:
-      for result in parse_stream(response):
-        if "detection" in result:
-          detection = result["detection"]
-          LOGGER.debug("Retrieved detection")
-          detections.append(detection)
-        elif "error" in result:
-          # We distinguish rule execution errors from other errors sent back
-          # over the stream by checking to see if the error has the
-          # RULES_EXECUTION_ERROR category.
-          error = result["error"]
-          if error.get("category") == "RULES_EXECUTION_ERROR":
-            LOGGER.error("A rule execution error occurred")
-            rule_execution_errors.append(error)
-          else:
-            error_dump = json.dumps(error, indent="\t")
-            disconnection_reason = f"Connection aborted with error={error_dump}"
-            break
+      pass
 
   return detections, rule_execution_errors, disconnection_reason
 
