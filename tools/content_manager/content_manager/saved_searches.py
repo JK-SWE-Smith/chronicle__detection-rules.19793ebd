@@ -80,34 +80,6 @@ class SavedSearches:
     self.saved_searches: list[SavedSearch] = saved_searches
 
   @classmethod
-  def parse_saved_search(cls, saved_search: dict[str, Any]) -> SavedSearch:
-    """Parse a saved search into a SavedSearch object."""
-    try:
-      parsed_saved_search = SavedSearch(
-          name=saved_search["displayName"],
-          resource_name=saved_search.get("name"),
-          query_id=saved_search.get("queryId"),
-          user_id=saved_search.get("userId"),
-          create_time=saved_search["metadata"]["createTime"],
-          update_time=saved_search["metadata"]["updateTime"],
-          description=saved_search.get("description"),
-          query=saved_search["query"],
-          sharing_mode=saved_search["metadata"].get("sharingMode"),
-          query_type=saved_search.get("queryType"),
-          placeholder_names=saved_search.get("placeholderNames"),
-          placeholder_descriptions=saved_search.get("placeholderDescriptions"),
-      )
-    except pydantic.ValidationError as e:
-      LOGGER.error(
-          "ValidationError occurred for saved search %s\n%s",
-          saved_search,
-          json.dumps(e.errors(), indent=4),
-      )
-      raise
-
-    return parsed_saved_search
-
-  @classmethod
   def parse_saved_searches(
       cls, saved_searches: list[dict[str, Any]]
   ) -> list[SavedSearch]:
