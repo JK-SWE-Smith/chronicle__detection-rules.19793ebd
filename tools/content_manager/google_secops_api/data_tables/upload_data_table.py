@@ -92,10 +92,6 @@ def upload_data_table(
       files = {"file": f}
       data = {"data_table": json.dumps(data_table_metadata)}
 
-      response = http_session.request(
-          method="POST", url=url, headers=headers, data=data, files=files
-      )
-
     if response.status_code >= 400:
       LOGGER.warning(response.text)
 
