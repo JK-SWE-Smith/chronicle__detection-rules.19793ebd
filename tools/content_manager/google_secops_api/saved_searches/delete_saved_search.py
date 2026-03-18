@@ -25,12 +25,9 @@ from typing import Any
 from google.auth.transport import requests
 
 
-def delete_saved_search(
-    http_session: requests.AuthorizedSession,
-    resource_name: str,
-    max_retries: int = 3,
-) -> dict[str, Any]:
-  """Deletes a saved search.
+def delete_saved_search(http_session: requests.AuthorizedSession,
+    resource_name: str, max_retries: int=3) -> dict[str, Any]:
+    """Deletes a saved search.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -47,21 +44,35 @@ def delete_saved_search(
     requests.exceptions.HTTPError: HTTP request resulted in an error
     (response.status_code >= 400).
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="DELETE", url=url)
-
-    if response.status_code >= 400:
-      print(response.text)
-
-    if response.status_code == 429:
-      print("API rate limit exceeded. Sleeping for 60s before retrying")
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    base_url = "https://chronicle.googleapis.com/v1alpha/"
+    url = f"{base_url}{resource_name}"
+    
+    for attempt in range(max_retries):
+        response = http_session.delete(url)
+        
+        if response.status_code == 429:
+            # Too Many Requests - retry with exponential backoff
+            if attempt < max_retries - 1:
+                wait_time = 2 ** attempt
+                time.sleep(wait_time)
+                continue
+            else:
+                response.raise_for_status()
+        elif response.status_code >= 500:
+            # Server error - retry with exponential backoff
+            if attempt < max_retries - 1:
+                wait_time = 2 ** attempt
+                time.sleep(wait_time)
+                continue
+            else:
+                response.raise_for_status()
+        elif response.status_code >= 400:
+            # Client error - don't retry, raise immediately
+            response.raise_for_status()
+        
+        # Success (2xx) - return empty JSON object
+        return {}
+    
+    # If we've exhausted retries, raise the last HTTP error
+    response.raise_for_status()
+    return {}

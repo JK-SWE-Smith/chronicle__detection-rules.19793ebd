@@ -28,12 +28,9 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def get_saved_search(
-    http_session: requests.AuthorizedSession,
-    resource_name: str,
-    max_retries: int = 3,
-) -> dict[str, Any]:
-  """Retrieves a saved search.
+def get_saved_search(http_session: requests.AuthorizedSession,
+    resource_name: str, max_retries: int=3) -> dict[str, Any]:
+    """Retrieves a saved search.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -52,23 +49,27 @@ def get_saved_search(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="GET", url=url)
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    base_url = "https://chronicle.googleapis.com"
+    url = f"{base_url}/v1alpha/{resource_name}"
+    
+    for attempt in range(max_retries):
+        response = http_session.get(url)
+        
+        if response.status_code == 429:
+            # Too Many Requests - retry with exponential backoff
+            if attempt < max_retries - 1:
+                wait_time = 2 ** attempt
+                LOGGER.debug("Received 429, retrying in %d seconds (attempt %d/%d)",
+                           wait_time, attempt + 1, max_retries)
+                time.sleep(wait_time)
+                continue
+            else:
+                # We've exhausted retries, raise the error
+                response.raise_for_status()
+        else:
+            # For all other status codes, raise if error, otherwise return JSON
+            response.raise_for_status()
+            return response.json()
+    
+    # This should not be reached, but just in case
+    return response.json()
