@@ -58,8 +58,6 @@ def list_saved_searches(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/users/me/searchQueries"
-  params = {"page_size": page_size, "page_token": page_token}
   response = None
 
   for _ in range(max(max_retries, 0) + 1):
