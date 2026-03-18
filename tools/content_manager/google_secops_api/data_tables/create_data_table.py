@@ -28,15 +28,11 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def create_data_table(
-    http_session: requests.AuthorizedSession,
-    name: str,
-    description: str,
-    column_info: Sequence[Mapping[str, Any]],
-    row_time_to_live: str | None = None,
-    max_retries: int = 3,
-) -> Mapping[str, Any]:
-  """Creates a new data table.
+def create_data_table(http_session: requests.AuthorizedSession, name: str,
+    description: str, column_info: Sequence[Mapping[str, Any]],
+    row_time_to_live: (str | None)=None, max_retries: int=3) ->Mapping[str, Any
+    ]:
+    """Creates a new data table.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -63,32 +59,56 @@ def create_data_table(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/dataTables"
-  params = {"dataTableId": name}
-  body = {
-      "description": description,
-      "column_info": column_info,
-      "row_time_to_live": row_time_to_live,
-  }
-
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(
-        method="POST", url=url, json=body, params=params
-    )
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:  # Too Many Requests
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    # Get the base URL from environment variable or use default
+    base_url = os.environ.get("CHRONICLE_API_BASE_URL", "https://chronicle.googleapis.com")
+    
+    # Construct the parent resource path from environment variables
+    project = os.environ.get("CHRONICLE_PROJECT", "")
+    location = os.environ.get("CHRONICLE_LOCATION", "us")
+    instance = os.environ.get("CHRONICLE_INSTANCE", "")
+    
+    # Build the full URL for the create data table API
+    parent = f"projects/{project}/locations/{location}/instances/{instance}"
+    url = f"{base_url}/v1alpha/{parent}/dataTables"
+    
+    # Build the request body
+    request_body = {
+        "name": name,
+        "description": description,
+        "columnInfo": list(column_info),
+    }
+    
+    # Add optional row_time_to_live if provided
+    if row_time_to_live is not None:
+        request_body["rowTimeToLive"] = row_time_to_live
+    
+    # Make the HTTP POST request with retry logic
+    last_exception = None
+    for attempt in range(max_retries):
+        try:
+            response = http_session.post(url, json=request_body)
+            
+            # Check for rate limiting (429) and retry
+            if response.status_code == 429:
+                LOGGER.warning(f"Rate limited (429), attempt {attempt + 1} of {max_retries}")
+                if attempt < max_retries - 1:
+                    # Exponential backoff: wait 2^attempt seconds
+                    wait_time = 2 ** attempt
+                    time.sleep(wait_time)
+                    continue
+                else:
+                    # If we've exhausted retries, raise the error
+                    response.raise_for_status()
+            
+            # For other errors, raise immediately
+            response.raise_for_status()
+            return response.json()
+            
+        except requests.exceptions.HTTPError as e:
+            last_exception = e
+            # Only retry on 429
+            if response.status_code != 429:
+                raise
+    
+    # If we get here, we exhausted retries on 429
+    raise last_exception
