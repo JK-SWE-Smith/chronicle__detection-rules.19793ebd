@@ -68,14 +68,6 @@ def create_saved_search(
     JSON.
   """
   url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/users/me/searchQueries"
-  body = {
-      "display_name": name,
-      "description": description,
-      "query": query,
-      "placeholder_names": placeholder_names,
-      "placeholder_descriptions": placeholder_descriptions,
-      "metadata": {"sharing_mode": sharing_mode},
-  }
   response = None
 
   for _ in range(max(max_retries, 0) + 1):
