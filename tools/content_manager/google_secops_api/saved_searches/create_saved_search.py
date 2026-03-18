@@ -28,17 +28,12 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def create_saved_search(
-    http_session: requests.AuthorizedSession,
-    name: str,
-    query: str,
-    description: str | None = None,
-    sharing_mode: str | None = None,
-    placeholder_names: list[str] | None = None,
-    placeholder_descriptions: list[str] | None = None,
-    max_retries: int = 3,
-) -> dict[str, Any]:
-  """Creates a new saved search.
+def create_saved_search(http_session: requests.AuthorizedSession, name: str,
+    query: str, description: (str | None)=None, sharing_mode: (str | None)=
+    None, placeholder_names: (list[str] | None)=None,
+    placeholder_descriptions: (list[str] | None)=None, max_retries: int=3
+    ) ->dict[str, Any]:
+    """Creates a new saved search.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -67,31 +62,60 @@ def create_saved_search(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/users/me/searchQueries"
-  body = {
-      "display_name": name,
-      "description": description,
-      "query": query,
-      "placeholder_names": placeholder_names,
-      "placeholder_descriptions": placeholder_descriptions,
-      "metadata": {"sharing_mode": sharing_mode},
-  }
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="POST", url=url, json=body)
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    # Build the request body
+    request_body = {
+        "name": name,
+        "query": query,
+    }
+    
+    # Add optional fields if provided
+    if description is not None:
+        request_body["description"] = description
+    if sharing_mode is not None:
+        request_body["sharingMode"] = sharing_mode
+    if placeholder_names is not None:
+        request_body["placeholderNames"] = placeholder_names
+    if placeholder_descriptions is not None:
+        request_body["placeholderDescriptions"] = placeholder_descriptions
+    
+    # Get the base URL from environment variable or construct it
+    # The API uses projects/*/locations/*/instances/*/users/* as parent
+    base_url = os.environ.get("CHRONICLE_API_URL", "https://chronicle.googleapis.com")
+    project = os.environ.get("CHRONICLE_PROJECT", "")
+    location = os.environ.get("CHRONICLE_LOCATION", "us")
+    instance = os.environ.get("CHRONICLE_INSTANCE", "")
+    user = os.environ.get("CHRONICLE_USER", "-")
+    
+    # Construct the parent resource path
+    parent = f"projects/{project}/locations/{location}/instances/{instance}/users/{user}"
+    url = f"{base_url}/v1alpha/{parent}/searchQueries"
+    
+    # Make the request with retry logic
+    retry_count = 0
+    backoff_time = 1  # Start with 1 second backoff
+    
+    while True:
+        try:
+            response = http_session.post(url, json=request_body)
+            
+            # Check for rate limiting (429) and retry
+            if response.status_code == 429 and retry_count < max_retries:
+                LOGGER.warning(
+                    f"Rate limited (429), retrying in {backoff_time} seconds. "
+                    f"Attempt {retry_count + 1}/{max_retries}"
+                )
+                time.sleep(backoff_time)
+                backoff_time *= 2  # Exponential backoff
+                retry_count += 1
+                continue
+            
+            # For other errors or success, raise if not 2xx
+            response.raise_for_status()
+            return response.json()
+            
+        except requests.exceptions.HTTPError:
+            # Re-raise HTTP errors (will be raised by raise_for_status above)
+            raise
+        except requests.exceptions.JSONDecodeError:
+            # Re-raise JSON decode errors
+            raise
