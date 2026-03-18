@@ -58,9 +58,10 @@ def list_findings_refinement_deployments(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}:listAllFindingsRefinementDeployments"
-  params = {"page_size": page_size, "page_token": page_token}
-  response = None
+
+  return response_json.get(
+      "allFindingsRefinementDeployments"
+  ), response_json.get("nextPageToken")
 
   for _ in range(max(max_retries, 0) + 1):
     response = http_session.request(method="GET", url=url, params=params)
@@ -75,11 +76,10 @@ def list_findings_refinement_deployments(
       time.sleep(60)
     else:
       break
-
-  response.raise_for_status()
+  response = None
 
   response_json = response.json()
+  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}:listAllFindingsRefinementDeployments"
+  params = {"page_size": page_size, "page_token": page_token}
 
-  return response_json.get(
-      "allFindingsRefinementDeployments"
-  ), response_json.get("nextPageToken")
+  response.raise_for_status()
