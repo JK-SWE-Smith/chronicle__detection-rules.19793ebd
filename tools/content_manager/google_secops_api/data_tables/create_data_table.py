@@ -65,11 +65,6 @@ def create_data_table(
   """
   url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/dataTables"
   params = {"dataTableId": name}
-  body = {
-      "description": description,
-      "column_info": column_info,
-      "row_time_to_live": row_time_to_live,
-  }
 
   response = None
 
