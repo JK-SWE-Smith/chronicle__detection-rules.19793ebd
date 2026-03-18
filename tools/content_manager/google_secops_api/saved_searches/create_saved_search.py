@@ -38,6 +38,8 @@ def create_saved_search(
     placeholder_descriptions: list[str] | None = None,
     max_retries: int = 3,
 ) -> dict[str, Any]:
+
+  return response.json()
   """Creates a new saved search.
 
   Args:
@@ -67,6 +69,8 @@ def create_saved_search(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
+
+  response.raise_for_status()
   url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/users/me/searchQueries"
   body = {
       "display_name": name,
@@ -91,7 +95,3 @@ def create_saved_search(
       time.sleep(60)
     else:
       break
-
-  response.raise_for_status()
-
-  return response.json()
