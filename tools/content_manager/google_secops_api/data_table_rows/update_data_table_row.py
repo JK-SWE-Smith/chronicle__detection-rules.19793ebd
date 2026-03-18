@@ -29,14 +29,10 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def update_data_table_row(
-    http_session: requests.AuthorizedSession,
-    resource_name: str,
-    updates: Mapping[str, Any],
-    update_mask: List[str] | None = None,
-    max_retries: int = 3,
-) -> Mapping[str, Any]:
-  """Updates an existing data table row.
+def update_data_table_row(http_session: requests.AuthorizedSession,
+    resource_name: str, updates: Mapping[str, Any], update_mask: (List[str] |
+    None)=None, max_retries: int=3) ->Mapping[str, Any]:
+    """Updates an existing data table row.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -62,31 +58,40 @@ def update_data_table_row(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
-  response = None
-
-  # If no update_mask is provided, all non-empty fields will be updated
-  if update_mask is None:
+    # Build the URL from the resource name
+    base_url = "https://chronicle.googleapis.com/v1alpha"
+    url = f"{base_url}/{resource_name}"
+    
+    # Prepare the request body
+    body = updates
+    
+    # Prepare query parameters
     params = {}
-  else:
-    params = {"updateMask": update_mask}
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(
-        method="PATCH", url=url, params=params, json=updates
-    )
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    if update_mask:
+        params["updateMask"] = ",".join(update_mask)
+    
+    # Retry loop for handling rate limiting (429) and transient errors
+    last_exception = None
+    for attempt in range(max_retries):
+        try:
+            response = http_session.patch(url, json=body, params=params)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.HTTPError as e:
+            last_exception = e
+            # Retry on rate limit (429) if we have retries left
+            if e.response is not None and e.response.status_code == 429:
+                if attempt < max_retries - 1:
+                    # Exponential backoff
+                    wait_time = 2 ** attempt
+                    LOGGER.warning(
+                        f"Rate limited (429), retrying in {wait_time} seconds "
+                        f"(attempt {attempt + 1}/{max_retries})"
+                    )
+                    time.sleep(wait_time)
+                    continue
+            # For other HTTP errors, raise immediately
+            raise
+    
+    # If we've exhausted all retries, raise the last exception
+    raise last_exception
