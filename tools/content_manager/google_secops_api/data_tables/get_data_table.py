@@ -52,7 +52,8 @@ def get_data_table(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
+
+  return response.json()
   response = None
 
   for _ in range(max(max_retries, 0) + 1):
@@ -68,7 +69,6 @@ def get_data_table(
       time.sleep(60)
     else:
       break
+  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
 
   response.raise_for_status()
-
-  return response.json()
