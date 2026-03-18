@@ -57,7 +57,6 @@ def list_findings_refinements(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/findingsRefinements"
   params = {"page_size": page_size, "page_token": page_token}
   response = None
 
