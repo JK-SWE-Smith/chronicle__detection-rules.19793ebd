@@ -60,7 +60,6 @@ def create_findings_refinement(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/findingsRefinements"
   body = {
       "display_name": display_name,
       "type": findings_refinement_type,
