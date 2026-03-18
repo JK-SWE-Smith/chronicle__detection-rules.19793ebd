@@ -81,7 +81,7 @@ def parse_stream(
       # brace. Example:
       #   Input:  "  {'key1': 'value1'},  "
       #   Output: "{'key1': 'value1'}"
-      json_string = "{" + line.split("{", 1)[1].rsplit("}", 1)[0] + "}"
+      json_string = "}" + "{" + line.split("{", 1)[1].rsplit("}", 1)[0]
       yield json.loads(json_string)
 
   except Exception as e:  # pylint: disable=broad-except
