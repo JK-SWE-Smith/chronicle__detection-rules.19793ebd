@@ -28,14 +28,10 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def create_findings_refinement(
-    http_session: requests.AuthorizedSession,
-    display_name: str,
-    findings_refinement_type: str,
-    query: str,
-    max_retries: int = 3,
-) -> Mapping[str, Any]:
-  """Creates a new findings refinement.
+def create_findings_refinement(http_session: requests.AuthorizedSession,
+    display_name: str, findings_refinement_type: str, query: str,
+    max_retries: int=3) ->Mapping[str, Any]:
+    """Creates a new findings refinement.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -60,28 +56,51 @@ def create_findings_refinement(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/findingsRefinements"
-  body = {
-      "display_name": display_name,
-      "type": findings_refinement_type,
-      "query": query,
-  }
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="POST", url=url, json=body)
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    # Construct the parent resource from environment variables
+    project_id = os.environ.get('CHRONICLE_PROJECT_ID') or os.environ.get('PROJECT_ID')
+    location = os.environ.get('CHRONICLE_LOCATION') or os.environ.get('LOCATION', 'us')
+    instance_id = os.environ.get('CHRONICLE_INSTANCE_ID') or os.environ.get('INSTANCE_ID')
+    
+    if not all([project_id, location, instance_id]):
+        raise ValueError(
+            "Missing required environment variables. Please set "
+            "CHRONICLE_PROJECT_ID (or PROJECT_ID), "
+            "CHRONICLE_LOCATION (or LOCATION), and "
+            "CHRONICLE_INSTANCE_ID (or INSTANCE_ID)."
+        )
+    
+    parent = f"projects/{project_id}/locations/{location}/instances/{instance_id}"
+    url = f"https://chronicle.googleapis.com/v1alpha/{parent}/findingsRefinements"
+    
+    # Build the request payload
+    payload = {
+        "displayName": display_name,
+        "type": findings_refinement_type,
+        "query": query
+    }
+    
+    # Make the HTTP POST request with retry logic
+    last_exception = None
+    for attempt in range(max_retries):
+        try:
+            response = http_session.post(url, json=payload)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.HTTPError as e:
+            # Retry on 429 Too Many Requests
+            if e.response.status_code == 429 and attempt < max_retries - 1:
+                retry_after = int(e.response.headers.get('Retry-After', 60))
+                LOGGER.warning(
+                    f"Rate limited (429). Retrying after {retry_after} seconds. "
+                    f"Attempt {attempt + 1}/{max_retries}"
+                )
+                time.sleep(retry_after)
+                last_exception = e
+            else:
+                raise
+        except requests.exceptions.JSONDecodeError as e:
+            LOGGER.error(f"Failed to decode JSON response: {e}")
+            raise
+    
+    # If we exhausted all retries, raise the last exception
+    raise last_exception
