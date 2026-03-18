@@ -28,12 +28,9 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def delete_data_table_row(
-    http_session: requests.AuthorizedSession,
-    resource_name: str,
-    max_retries: int = 3,
-) -> Mapping[str, Any]:
-  """Deletes a data table row.
+def delete_data_table_row(http_session: requests.AuthorizedSession,
+    resource_name: str, max_retries: int=3) -> Mapping[str, Any]:
+    """Deletes a data table row.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -52,23 +49,43 @@ def delete_data_table_row(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="DELETE", url=url)
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    # Base URL for Chronicle API
+    base_url = "https://chronicle.googleapis.com"
+    
+    # Construct the full URL for the DELETE request
+    url = f"{base_url}/v1alpha/{resource_name}"
+    
+    # Retry loop for handling rate limiting (429) and transient errors
+    for attempt in range(max_retries):
+        try:
+            response = http_session.delete(url)
+            
+            # Check for rate limiting (429) and retry if attempts remain
+            if response.status_code == 429:
+                if attempt < max_retries - 1:
+                    # Exponential backoff: 1s, 2s, 4s, etc.
+                    sleep_time = 2 ** attempt
+                    LOGGER.warning(
+                        f"Rate limited (429). Retrying in {sleep_time} seconds. "
+                        f"Attempt {attempt + 1} of {max_retries}"
+                    )
+                    time.sleep(sleep_time)
+                    continue
+                else:
+                    # Max retries reached, raise the error
+                    response.raise_for_status()
+            
+            # For all other responses (including other error codes), raise if needed
+            response.raise_for_status()
+            
+            # Return empty JSON object on success
+            if response.content:
+                return response.json()
+            return {}
+            
+        except requests.exceptions.HTTPError:
+            # Re-raise HTTP errors
+            raise
+        except requests.exceptions.JSONDecodeError:
+            # Re-raise JSON decode errors
+            raise
