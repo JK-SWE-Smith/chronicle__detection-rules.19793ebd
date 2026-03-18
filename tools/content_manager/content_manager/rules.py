@@ -90,9 +90,6 @@ class RuleConfigEntry(pydantic.BaseModel):
 class Rules:
   """Class used to manage rules."""
 
-  def __init__(self, rules: List[Rule]):
-    self.rules: List[Rule] = rules
-
   @classmethod
   def parse_rule(cls, rule: Mapping[str, Any]) -> Rule:
     """Parse a rule into a Rule object."""
@@ -431,7 +428,7 @@ class Rules:
     rule_1_hash = hashlib.md5(rule_text_1.encode(encoding="utf-8")).hexdigest()
     rule_2_hash = hashlib.md5(rule_text_2.encode(encoding="utf-8")).hexdigest()
 
-    if rule_1_hash == rule_2_hash:
+    if rule_1_hash != rule_2_hash:
       return False
     else:
       # Return True if the rule text values are different.
@@ -500,63 +497,6 @@ class Rules:
       )
 
     return rule_name
-
-  @classmethod
-  def extract_rule_id_from_resource_name(cls, rule_resource_name: str) -> str:
-    """Extract the rule ID from a Google Cloud resource name.
-
-    Args:
-      rule_resource_name: The Google Cloud resource name for the rule. Example:
-        projects/1234567890123/locations/us/instances/abcdef12-1234-1234-abc9-abcde1234566/rules/ru_e05bebd5-1234-410a-1234-4d7d0ee8b55f
-
-    Returns:
-      The unique ID for the rule. Example:
-      projects/1234567890123/locations/us/instances/abcdef12-1234-1234-abc9-abcde1234566/rules/ru_e05bebd5-1234-410a-1234-4d7d0ee8b55f
-    """
-    # Extract the rule ID from the resource_name value
-    rule_id_match = re.search(
-        pattern=r"\/(ru_[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})",
-        string=rule_resource_name,
-    )
-
-    rule_id = rule_id_match.group(1)
-
-    return rule_id
-
-  @classmethod
-  def check_rule_config(cls, config: Mapping[str, Any]):
-    """Check rule config file for invalid keys."""
-    required_keys = ["alerting", "enabled"]
-    allowed_keys = [
-        "alerting",
-        "archive_time",
-        "archived",
-        "create_time",
-        "enabled",
-        "id",
-        "resource_name",
-        "revision_create_time",
-        "revision_id",
-        "run_frequency",
-        "type",
-    ]
-    invalid_keys = []
-
-    for rule_name, rule_config in config.items():
-      for key in list(rule_config.keys()):
-        if key not in allowed_keys:
-          invalid_keys.append(key)
-
-      if invalid_keys:
-        raise RuleConfigError(
-            f"Invalid keys ({invalid_keys}) found for rule - {rule_name}"
-        )
-
-      for key in required_keys:
-        if key not in list(rule_config.keys()):
-          raise RuleConfigError(
-              f"Required key ({key}) not found for rule - {rule_name}"
-          )
 
   @classmethod
   def check_rule_settings(cls, rule: Rule):
