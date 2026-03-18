@@ -28,14 +28,10 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def update_refinement_findings_deployment(
-    http_session: requests.AuthorizedSession,
-    resource_name: str,
-    update_mask: list[str],
-    updates: Mapping[str, Any],
-    max_retries: int = 3,
-) -> Mapping[str, Any]:
-  """Update the deployment state for a findings refinement.
+def update_refinement_findings_deployment(http_session: requests.
+    AuthorizedSession, resource_name: str, update_mask: list[str], updates:
+    Mapping[str, Any], max_retries: int=3) ->Mapping[str, Any]:
+    """Update the deployment state for a findings refinement.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -62,26 +58,44 @@ def update_refinement_findings_deployment(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}/deployment"
-  params = {"updateMask": update_mask}
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(
-        method="PATCH", url=url, params=params, json=updates
-    )
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    # Build the full URL for the API endpoint
+    url = f"https://chronicle.googleapis.com/v1alpha/{resource_name}"
+    
+    # Convert update_mask list to comma-separated string for the query parameter
+    update_mask_str = ",".join(update_mask)
+    
+    # Set up retry logic with exponential backoff
+    for attempt in range(max_retries):
+        # Make the PATCH request with updateMask as a query parameter
+        response = http_session.patch(
+            url,
+            json=updates,
+            params={"updateMask": update_mask_str}
+        )
+        
+        # Check if we should retry (429 Too Many Requests)
+        if response.status_code == 429:
+            if attempt < max_retries - 1:
+                # Exponential backoff: wait 2^attempt seconds
+                wait_time = 2 ** attempt
+                LOGGER.warning(
+                    f"Received 429 (Too Many Requests), retrying in {wait_time} "
+                    f"seconds (attempt {attempt + 1}/{max_retries})"
+                )
+                time.sleep(wait_time)
+                continue
+            else:
+                # Max retries reached, raise the error
+                response.raise_for_status()
+        
+        # For all other responses (including other error codes), raise if error
+        response.raise_for_status()
+        
+        # Return the parsed JSON response
+        # Handle empty response body case
+        if response.content:
+            return response.json()
+        return {}
+    
+    # This should never be reached, but return empty dict as fallback
+    return {}
