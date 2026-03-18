@@ -28,15 +28,10 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def create_reference_list(
-    http_session: requests.AuthorizedSession,
-    name: str,
-    description: str,
-    entries: Sequence[str | None],
-    syntax_type: str | None = None,
-    max_retries: int = 3,
-) -> Mapping[str, Any]:
-  """Creates a new reference list.
+def create_reference_list(http_session: requests.AuthorizedSession, name:
+    str, description: str, entries: Sequence[str | None], syntax_type: (str |
+    None)=None, max_retries: int=3) ->Mapping[str, Any]:
+    """Creates a new reference list.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -59,42 +54,59 @@ def create_reference_list(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/referenceLists"
-  params = {"referenceListId": name}
-  response = None
-
-  if not entries:
-    # If 'entries' is an empty list, the reference list is empty [{}]
-    reference_list_entries = [{}]
-  else:
-    # Format reference list entries as a list of
-    # dictionaries: [{"value": <string>}, ...]
-    reference_list_entries = []
-    for entry in entries:
-      reference_list_entries.append({"value": entry.strip()})
-
-  body = {
-      "description": description,
-      "entries": reference_list_entries,
-      "syntax_type": syntax_type,
-  }
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(
-        method="POST", url=url, json=body, params=params
-    )
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    # Filter out None values from entries
+    filtered_entries = [entry for entry in entries if entry is not None]
+    
+    # Build the request body
+    body = {
+        "name": name,
+        "description": description,
+        "entries": filtered_entries,
+    }
+    
+    # Add syntax_type if provided
+    if syntax_type is not None:
+        body["syntaxType"] = syntax_type
+    
+    # Extract the parent resource from the name
+    # name format: projects/{project}/locations/{location}/instances/{instance}/referenceLists/{list_name}
+    # We need to remove the last segment (referenceLists/{list_name}) to get the parent
+    parent_name = "/".join(name.split("/")[:-2])
+    
+    # Construct the URL
+    url = f"https://chronicle.googleapis.com/v1alpha/{parent_name}/referenceLists"
+    
+    # Make the request with retry logic
+    last_exception = None
+    for attempt in range(max_retries):
+        try:
+            response = http_session.post(url, json=body)
+            
+            # Handle rate limiting (429 Too Many Requests)
+            if response.status_code == 429:
+                wait_time = 2 ** attempt
+                LOGGER.warning(
+                    f"Rate limited (429), waiting {wait_time} seconds before "
+                    f"retry (attempt {attempt + 1}/{max_retries})"
+                )
+                time.sleep(wait_time)
+                continue
+            
+            # Raise HTTPError for other error status codes
+            response.raise_for_status()
+            
+            # Return the parsed JSON response
+            return response.json()
+            
+        except requests.exceptions.HTTPError as e:
+            last_exception = e
+            # Only retry on 429
+            if e.response.status_code != 429:
+                raise
+    
+    # If we exhausted all retries, raise the last exception
+    if last_exception:
+        raise last_exception
+    
+    # This should not happen, but raise a generic error if something goes wrong
+    raise requests.exceptions.HTTPError("Failed to create reference list after retries")
