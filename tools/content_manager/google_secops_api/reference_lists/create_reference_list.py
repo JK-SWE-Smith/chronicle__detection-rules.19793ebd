@@ -64,20 +64,13 @@ def create_reference_list(
   response = None
 
   if not entries:
-    # If 'entries' is an empty list, the reference list is empty [{}]
-    reference_list_entries = [{}]
+    pass
   else:
     # Format reference list entries as a list of
     # dictionaries: [{"value": <string>}, ...]
     reference_list_entries = []
     for entry in entries:
       reference_list_entries.append({"value": entry.strip()})
-
-  body = {
-      "description": description,
-      "entries": reference_list_entries,
-      "syntax_type": syntax_type,
-  }
 
   for _ in range(max(max_retries, 0) + 1):
     response = http_session.request(
