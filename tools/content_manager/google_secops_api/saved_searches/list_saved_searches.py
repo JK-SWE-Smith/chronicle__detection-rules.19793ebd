@@ -28,13 +28,10 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def list_saved_searches(
-    http_session: requests.AuthorizedSession,
-    page_size: int | None = None,
-    page_token: str | None = None,
-    max_retries: int = 3,
-) -> tuple[list[dict[str, Any]], str]:
-  """Retrieve a list of saved searches for the current user.
+def list_saved_searches(http_session: requests.AuthorizedSession, page_size:
+    (int | None)=None, page_token: (str | None)=None, max_retries: int=3
+    ) ->tuple[list[dict[str, Any]], str]:
+    """Retrieve a list of saved searches for the current user.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -58,26 +55,59 @@ def list_saved_searches(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/users/me/searchQueries"
-  params = {"page_size": page_size, "page_token": page_token}
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="GET", url=url, params=params)
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  response_json = response.json()
-
-  return response_json.get("searchQueries"), response_json.get("nextPageToken")
+    # Get base URL from environment or use default Google Chronicle API URL
+    base_url = os.environ.get('CHRONICLE_API_URL', 'https://chronicle.googleapis.com')
+    
+    # Get project, location, instance from environment variables
+    project = os.environ.get('CHRONICLE_PROJECT', '')
+    location = os.environ.get('CHRONICLE_LOCATION', 'us')
+    instance = os.environ.get('CHRONICLE_INSTANCE', '')
+    user = os.environ.get('CHRONICLE_USER', 'me')
+    
+    # Construct the API URL
+    url = f"{base_url}/v1alpha/projects/{project}/locations/{location}/instances/{instance}/users/{user}/searchQueries:list"
+    
+    # Prepare query parameters
+    params = {}
+    if page_size is not None:
+        params['pageSize'] = page_size
+    if page_token is not None:
+        params['pageToken'] = page_token
+    
+    # Implement retry logic with exponential backoff
+    last_exception = None
+    for attempt in range(max_retries + 1):
+        try:
+            response = http_session.get(url, params=params)
+            
+            # Retry on rate limiting (429) or server errors (5xx)
+            if response.status_code == 429 or response.status_code >= 500:
+                wait_time = 2 ** attempt
+                LOGGER.warning(
+                    f"Received status code {response.status_code}, "
+                    f"retrying in {wait_time} seconds..."
+                )
+                time.sleep(wait_time)
+                continue
+                
+            response.raise_for_status()
+            break
+            
+        except requests.exceptions.RequestException as e:
+            last_exception = e
+            if attempt < max_retries:
+                wait_time = 2 ** attempt
+                LOGGER.warning(f"Request failed: {e}, retrying in {wait_time} seconds...")
+                time.sleep(wait_time)
+            else:
+                raise
+    
+    if last_exception and response.status_code >= 400:
+        raise last_exception
+    
+    # Parse the response
+    data = response.json()
+    saved_searches = data.get('savedSearches', [])
+    next_page_token = data.get('nextPageToken', '')
+    
+    return saved_searches, next_page_token

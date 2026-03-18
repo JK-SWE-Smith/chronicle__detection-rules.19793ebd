@@ -29,14 +29,10 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def update_saved_search(
-    http_session: requests.AuthorizedSession,
-    resource_name: str,
-    updates: dict[str, Any],
-    update_mask: list[str] | None = None,
-    max_retries: int = 3,
-) -> dict[str, Any]:
-  """Updates an existing saved search.
+def update_saved_search(http_session: requests.AuthorizedSession,
+    resource_name: str, updates: dict[str, Any], update_mask: (list[str] |
+    None)=None, max_retries: int=3) ->dict[str, Any]:
+    """Updates an existing saved search.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -62,31 +58,43 @@ def update_saved_search(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
-  response = None
-
-  # If no update_mask is provided, all non-empty fields will be updated
-  if update_mask is None:
+    # Construct the API URL from the resource name
+    # The resource_name format is: projects/{project}/locations/{location}/instances/{instance}/users/me/searchQueries/{saved_search_uuid}
+    base_url = os.environ.get('CHRONICLE_API_URL', 'https://chronicle.googleapis.com')
+    url = f"{base_url}/v1alpha/{resource_name}"
+    
+    # Prepare query parameters
     params = {}
-  else:
-    params = {"updateMask": update_mask}
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(
-        method="PATCH", url=url, params=params, json=updates
-    )
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    if update_mask is not None:
+        params['updateMask'] = ','.join(update_mask)
+    elif updates:
+        # If no update_mask provided, compute it from the keys of updates
+        params['updateMask'] = ','.join(updates.keys())
+    
+    # Implement retry logic with exponential backoff
+    for attempt in range(max_retries):
+        try:
+            response = http_session.patch(url, json=updates, params=params)
+            
+            # Handle rate limiting (HTTP 429) with retry
+            if response.status_code == 429:
+                if attempt < max_retries - 1:
+                    wait_time = 2 ** attempt  # Exponential backoff: 1, 2, 4, ...
+                    LOGGER.warning(f"Rate limited (HTTP 429). Retrying in {wait_time} seconds (attempt {attempt + 1}/{max_retries})...")
+                    time.sleep(wait_time)
+                    continue
+                else:
+                    response.raise_for_status()
+            else:
+                # For other status codes, raise exception if it's an error
+                response.raise_for_status()
+            
+            return response.json()
+            
+        except requests.exceptions.RequestException as e:
+            if attempt < max_retries - 1:
+                wait_time = 2 ** attempt
+                LOGGER.warning(f"Request failed: {e}. Retrying in {wait_time} seconds (attempt {attempt + 1}/{max_retries})...")
+                time.sleep(wait_time)
+            else:
+                raise
