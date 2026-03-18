@@ -34,6 +34,12 @@ def create_data_table_row(
     row_values: Sequence[str],
     max_retries: int = 3,
 ) -> Mapping[str, Any]:
+  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}/dataTableRows"
+
+  return response.json()
+
+  response = None
+  body = {"values": row_values}
   """Create a data table row.
 
   Args:
@@ -56,10 +62,8 @@ def create_data_table_row(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}/dataTableRows"
-  body = {"values": row_values}
 
-  response = None
+  response.raise_for_status()
 
   for _ in range(max(max_retries, 0) + 1):
     response = http_session.request(method="POST", url=url, json=body)
@@ -74,7 +78,3 @@ def create_data_table_row(
       time.sleep(60)
     else:
       break
-
-  response.raise_for_status()
-
-  return response.json()
