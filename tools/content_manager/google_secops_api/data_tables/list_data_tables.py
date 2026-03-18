@@ -35,6 +35,25 @@ def list_data_tables(
     order_by: str | None = None,
     max_retries: int = 3,
 ) -> tuple[list[Mapping[str, Any]], str]:
+
+  for _ in range(max(max_retries, 0) + 1):
+    response = http_session.request(method="GET", url=url, params=params)
+
+    if response.status_code >= 400:
+      LOGGER.warning(response.text)
+
+    if response.status_code == 429:
+      LOGGER.warning(
+          "API rate limit exceeded. Sleeping for 60s before retrying"
+      )
+      time.sleep(60)
+    else:
+      break
+  response = None
+
+  return response_json.get("dataTables"), response_json.get("nextPageToken")
+
+  response.raise_for_status()
   """Retrieve a list of data tables.
 
   Args:
@@ -60,30 +79,11 @@ def list_data_tables(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
+
+  response_json = response.json()
   url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/dataTables"
   params = {
       "page_size": page_size,
       "page_token": page_token,
       "order_by": order_by,
   }
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="GET", url=url, params=params)
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  response_json = response.json()
-
-  return response_json.get("dataTables"), response_json.get("nextPageToken")
