@@ -28,14 +28,10 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def list_data_tables(
-    http_session: requests.AuthorizedSession,
-    page_size: int | None = None,
-    page_token: str | None = None,
-    order_by: str | None = None,
-    max_retries: int = 3,
-) -> tuple[list[Mapping[str, Any]], str]:
-  """Retrieve a list of data tables.
+def list_data_tables(http_session: requests.AuthorizedSession, page_size: (
+    int | None)=None, page_token: (str | None)=None, order_by: (str | None)
+    =None, max_retries: int=3) ->tuple[list[Mapping[str, Any]], str]:
+    """Retrieve a list of data tables.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -60,30 +56,73 @@ def list_data_tables(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/dataTables"
-  params = {
-      "page_size": page_size,
-      "page_token": page_token,
-      "order_by": order_by,
-  }
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="GET", url=url, params=params)
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  response_json = response.json()
-
-  return response_json.get("dataTables"), response_json.get("nextPageToken")
+    # Get base URL from environment variable or use default Google Chronicle API
+    base_url = os.environ.get('CHRONICLE_API_URL', 'https://chronicle.googleapis.com')
+    
+    # Construct the full URL for listing data tables
+    # The API reference shows: projects/{project}/locations/{location}/instances/{instance}/dataTables
+    project = os.environ.get('CHRONICLE_PROJECT')
+    location = os.environ.get('CHRONICLE_LOCATION', 'us')
+    instance = os.environ.get('CHRONICLE_INSTANCE')
+    
+    if not project or not instance:
+        raise ValueError("Missing required environment variables: CHRONICLE_PROJECT, CHRONICLE_INSTANCE")
+    
+    url = f"{base_url}/v1alpha/projects/{project}/locations/{location}/instances/{instance}/dataTables"
+    
+    # Prepare query parameters
+    params = {}
+    if page_size is not None:
+        params['pageSize'] = page_size
+    if page_token is not None:
+        params['pageToken'] = page_token
+    if order_by is not None:
+        params['orderBy'] = order_by
+    
+    # Make the request with retry logic for rate limiting
+    last_exception = None
+    for attempt in range(max_retries):
+        try:
+            response = http_session.get(url, params=params)
+            
+            # Handle rate limiting (429) with retry
+            if response.status_code == 429:
+                if attempt < max_retries - 1:
+                    wait_time = (2 ** attempt) + 1  # Exponential backoff: 2, 4, 8, ...
+                    LOGGER.warning(f"Rate limited (429), retrying in {wait_time} seconds (attempt {attempt + 1}/{max_retries})")
+                    time.sleep(wait_time)
+                    continue
+                else:
+                    response.raise_for_status()
+            
+            # For other error status codes, raise immediately
+            response.raise_for_status()
+            
+            # Parse the JSON response
+            data = response.json()
+            
+            # Extract data tables and next page token
+            data_tables = data.get('dataTables', [])
+            next_page_token = data.get('nextPageToken', '')
+            
+            return data_tables, next_page_token
+            
+        except requests.exceptions.HTTPError:
+            raise
+        except requests.exceptions.JSONDecodeError:
+            raise
+        except Exception as e:
+            last_exception = e
+            if attempt < max_retries - 1:
+                wait_time = (2 ** attempt) + 1
+                LOGGER.warning(f"Request failed: {e}, retrying in {wait_time} seconds (attempt {attempt + 1}/{max_retries})")
+                time.sleep(wait_time)
+                continue
+            else:
+                raise
+    
+    # If we get here, all retries failed
+    if last_exception:
+        raise last_exception
+    
+    return [], ''
