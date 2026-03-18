@@ -47,7 +47,6 @@ def delete_saved_search(
     requests.exceptions.HTTPError: HTTP request resulted in an error
     (response.status_code >= 400).
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
   response = None
 
   for _ in range(max(max_retries, 0) + 1):
