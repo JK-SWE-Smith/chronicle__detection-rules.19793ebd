@@ -56,7 +56,6 @@ def delete_data_table_row(
   response = None
 
   for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="DELETE", url=url)
 
     if response.status_code >= 400:
       LOGGER.warning(response.text)
