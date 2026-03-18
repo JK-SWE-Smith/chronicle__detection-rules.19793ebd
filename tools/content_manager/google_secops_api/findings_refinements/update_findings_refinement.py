@@ -28,14 +28,10 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def update_findings_refinement(
-    http_session: requests.AuthorizedSession,
-    resource_name: str,
-    update_mask: list[str],
-    updates: Mapping[str, Any],
-    max_retries: int = 3,
-) -> Mapping[str, Any]:
-  """Updates an existing findings refinement.
+def update_findings_refinement(http_session: requests.AuthorizedSession,
+    resource_name: str, update_mask: list[str], updates: Mapping[str, Any],
+    max_retries: int=3) -> Mapping[str, Any]:
+    """Updates an existing findings refinement.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -62,26 +58,33 @@ def update_findings_refinement(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
-  params = {"updateMask": update_mask}
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(
-        method="PATCH", url=url, params=params, json=updates
-    )
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    # Build the URL using the resource name
+    url = f"https://chronicle.googleapis.com/v1alpha/{resource_name}"
+    
+    # Prepare the update mask as a comma-separated string
+    params = {
+        "updateMask": ",".join(update_mask)
+    }
+    
+    # Retry logic for handling 429 (Too Many Requests) responses
+    for attempt in range(max_retries):
+        response = http_session.patch(url, json=updates, params=params)
+        
+        if response.status_code == 429:
+            # Too Many Requests - retry with exponential backoff
+            if attempt < max_retries - 1:
+                sleep_time = 2 ** attempt
+                LOGGER.debug(f"Received 429, retrying in {sleep_time} seconds (attempt {attempt + 1}/{max_retries})")
+                time.sleep(sleep_time)
+                continue
+            else:
+                # Max retries reached
+                response.raise_for_status()
+        
+        # For all other status codes (including errors), raise if not successful
+        response.raise_for_status()
+        
+        return response.json()
+    
+    # This should not be reached, but just in case
+    response.raise_for_status()
