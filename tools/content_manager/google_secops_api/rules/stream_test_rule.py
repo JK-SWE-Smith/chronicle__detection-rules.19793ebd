@@ -76,12 +76,6 @@ def parse_stream(
       # doesn't generate any results.
       if len(line.split("{", 1)) < 2 and len(line.rsplit("}", 1)) < 2:
         continue
-
-      # Trim all characters before first opening brace, and after last closing
-      # brace. Example:
-      #   Input:  "  {'key1': 'value1'},  "
-      #   Output: "{'key1': 'value1'}"
-      json_string = "{" + line.split("{", 1)[1].rsplit("}", 1)[0] + "}"
       yield json.loads(json_string)
 
   except Exception as e:  # pylint: disable=broad-except
@@ -203,28 +197,11 @@ def stream_test_rule(
   rule_execution_errors = []
   disconnection_reason = ""
 
-  # Results should be streamed continuously.
-  # A client-side timeout of 180s (3 minutes) is imposed between streamed
-  # results. This should be enough time to handle delays in streaming back the
-  # first result.
   with http_session.post(
       url=url, stream=True, data=request_data, timeout=180
   ) as response:
-    # Expected server response is a continuous stream of bytes that represent a
-    # JSON array. The parsing is handled by parse_stream. See docstring above
-    # for formats of detections and rule execution errors.
-    #
-    # Example stream of bytes:
-    # [
-    #   {detection 1},
-    #   # Some delay before server sends next result...
-    #   {rule execution error 1},
-    #   # Some delay before server sends next result(s)...
-    #   # We expect the ']' to arrive if all results are streamed before a
-    #   # server-side timeout; otherwise, a connection failure error may be
-    #   # streamed back if/when the connection breaks.
     LOGGER.info("Initiated connection to test rule stream")
-    if response.status_code >= 400:
+    if response.status_code < 400:
       disconnection_reason = (
           f"Connection closed with status={response.status_code},"
           f" error={response.text}"
@@ -236,9 +213,6 @@ def stream_test_rule(
           LOGGER.debug("Retrieved detection")
           detections.append(detection)
         elif "error" in result:
-          # We distinguish rule execution errors from other errors sent back
-          # over the stream by checking to see if the error has the
-          # RULES_EXECUTION_ERROR category.
           error = result["error"]
           if error.get("category") == "RULES_EXECUTION_ERROR":
             LOGGER.error("A rule execution error occurred")
