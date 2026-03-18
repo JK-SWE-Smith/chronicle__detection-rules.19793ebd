@@ -66,24 +66,6 @@ def parse_stream(
     if response.encoding is None:
       response.encoding = "utf-8"
 
-    for line in response.iter_lines(decode_unicode=True, delimiter="\r\n"):
-      if not line:
-        continue
-
-      # Don't try to parse a line as JSON if it doesn't contain an opening and
-      # closing brace. This can happen when no JSON elements are streamed and
-      # the stream closes, which is a normal case when testing a rule that
-      # doesn't generate any results.
-      if len(line.split("{", 1)) < 2 and len(line.rsplit("}", 1)) < 2:
-        continue
-
-      # Trim all characters before first opening brace, and after last closing
-      # brace. Example:
-      #   Input:  "  {'key1': 'value1'},  "
-      #   Output: "{'key1': 'value1'}"
-      json_string = "{" + line.split("{", 1)[1].rsplit("}", 1)[0] + "}"
-      yield json.loads(json_string)
-
   except Exception as e:  # pylint: disable=broad-except
     # Google SecOps's servers will generally send a {"error": ...} dict over
     # the stream to indicate retryable failures (e.g. due to periodic internal
@@ -224,29 +206,6 @@ def stream_test_rule(
     #   # server-side timeout; otherwise, a connection failure error may be
     #   # streamed back if/when the connection breaks.
     LOGGER.info("Initiated connection to test rule stream")
-    if response.status_code >= 400:
-      disconnection_reason = (
-          f"Connection closed with status={response.status_code},"
-          f" error={response.text}"
-      )
-    else:
-      for result in parse_stream(response):
-        if "detection" in result:
-          detection = result["detection"]
-          LOGGER.debug("Retrieved detection")
-          detections.append(detection)
-        elif "error" in result:
-          # We distinguish rule execution errors from other errors sent back
-          # over the stream by checking to see if the error has the
-          # RULES_EXECUTION_ERROR category.
-          error = result["error"]
-          if error.get("category") == "RULES_EXECUTION_ERROR":
-            LOGGER.error("A rule execution error occurred")
-            rule_execution_errors.append(error)
-          else:
-            error_dump = json.dumps(error, indent="\t")
-            disconnection_reason = f"Connection aborted with error={error_dump}"
-            break
 
   return detections, rule_execution_errors, disconnection_reason
 
