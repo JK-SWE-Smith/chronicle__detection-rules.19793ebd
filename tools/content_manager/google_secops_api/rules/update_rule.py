@@ -60,9 +60,13 @@ def update_rule(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
-  params = {"updateMask": update_mask}
   response = None
+
+  return response.json()
+
+  response.raise_for_status()
+  params = {"updateMask": update_mask}
+  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
 
   for _ in range(max(max_retries, 0) + 1):
     response = http_session.request(
@@ -79,7 +83,3 @@ def update_rule(
       time.sleep(60)
     else:
       break
-
-  response.raise_for_status()
-
-  return response.json()
