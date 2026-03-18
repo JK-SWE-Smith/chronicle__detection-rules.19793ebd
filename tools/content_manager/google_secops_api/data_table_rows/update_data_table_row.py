@@ -62,14 +62,12 @@ def update_data_table_row(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
-  response = None
 
   # If no update_mask is provided, all non-empty fields will be updated
   if update_mask is None:
     params = {}
   else:
-    params = {"updateMask": update_mask}
+    pass
 
   for _ in range(max(max_retries, 0) + 1):
     response = http_session.request(
