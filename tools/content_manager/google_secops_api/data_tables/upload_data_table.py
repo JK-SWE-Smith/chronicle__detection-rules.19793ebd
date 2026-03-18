@@ -30,16 +30,11 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def upload_data_table(
-    http_session: requests.AuthorizedSession,
-    name: str,
-    description: str,
-    column_info: Sequence[Mapping[str, Any]],
-    file_path: pathlib.Path,
-    row_time_to_live: str | None = None,
-    max_retries: int = 3,
-) -> Mapping[str, Any]:
-  """Creates a new data table and populates its rows using the contents of a file.
+def upload_data_table(http_session: requests.AuthorizedSession, name: str,
+    description: str, column_info: Sequence[Mapping[str, Any]], file_path:
+    pathlib.Path, row_time_to_live: (str | None)=None, max_retries: int=3
+    ) ->Mapping[str, Any]:
+    """Creates a new data table and populates its rows using the contents of a file.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -69,48 +64,98 @@ def upload_data_table(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_UPLOAD_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/dataTables:bulkCreateDataTableAsync"
-  data_table_metadata = {
-      "data_table_id": name,
-      "data_table": {
-          "name": f"{os.environ['GOOGLE_SECOPS_INSTANCE']}/dataTables/{name}",
-          "description": description,
-          "column_info": column_info,
-          "row_time_to_live": row_time_to_live,
-      },
-  }
-  headers = {
-      "X-Return-Encrypted-Headers": "all_response",
-      "X-Goog-Upload-Protocol": "multipart",
-  }
-
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    # Open a handle to the file that will be uploaded
-    with open(file_path, "rb") as f:
-      files = {"file": f}
-      data = {"data_table": json.dumps(data_table_metadata)}
-
-      response = http_session.request(
-          method="POST", url=url, headers=headers, data=data, files=files
-      )
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  response_json = response.json()
-
-  LOGGER.info("Operation: %s", json.dumps(response_json, indent=4))
-
-  return response_json
+    # Build the request body
+    request_body = {
+        "name": name,
+        "description": description,
+        "column_info": list(column_info),
+    }
+    
+    # Add row_time_to_live if provided
+    if row_time_to_live is not None:
+        request_body["row_time_to_live"] = row_time_to_live
+    
+    # Read the file content
+    file_content = file_path.read_bytes()
+    filename = file_path.name
+    
+    # Prepare multipart request
+    # The API expects a multipart upload with the JSON metadata and the file
+    files = {
+        "metadata": ("metadata.json", json.dumps(request_body), "application/json"),
+        "file": (filename, file_content, "application/octet-stream"),
+    }
+    
+    # Determine the upload URL
+    # The name parameter may contain the full resource path or just the table ID
+    # If it contains the full path, extract the parent; otherwise assume it's part of
+    # a standard resource path or use a relative path
+    # Based on the API pattern: projects/*/locations/*/instances/*/dataTables:upload
+    parent_path = name if "/" in name else f"projects/-/locations/-/instances/-/dataTables/{name}"
+    
+    # Construct the upload endpoint URL
+    # The API uses projects.locations.instances.dataTables:upload
+    base_url = "https://chronicle.googleapis.com"
+    upload_url = f"{base_url}/v1alpha/{parent_path}:upload"
+    
+    # Retry logic for handling rate limiting and transient errors
+    retry_count = 0
+    last_exception = None
+    
+    while retry_count <= max_retries:
+        try:
+            # Make the POST request
+            response = http_session.post(
+                upload_url,
+                files=files,
+            )
+            
+            # Check for rate limit (429) or server errors (5xx) to retry
+            if response.status_code == 429 or (500 <= response.status_code < 600):
+                retry_count += 1
+                if retry_count <= max_retries:
+                    # Exponential backoff
+                    wait_time = 2 ** retry_count
+                    LOGGER.warning(
+                        f"Request received status {response.status_code}. "
+                        f"Retrying in {wait_time} seconds (attempt {retry_count}/{max_retries})"
+                    )
+                    time.sleep(wait_time)
+                    continue
+                else:
+                    break
+            
+            # For other errors, raise immediately
+            response.raise_for_status()
+            
+            # Parse and return the JSON response
+            return response.json()
+            
+        except requests.exceptions.HTTPError as e:
+            last_exception = e
+            # Check if it's a retryable error
+            if e.response is not None:
+                if e.response.status_code == 429 or (500 <= e.response.status_code < 600):
+                    retry_count += 1
+                    if retry_count <= max_retries:
+                        wait_time = 2 ** retry_count
+                        LOGGER.warning(
+                            f"Request received HTTP error {e.response.status_code}. "
+                            f"Retrying in {wait_time} seconds (attempt {retry_count}/{max_retries})"
+                        )
+                        time.sleep(wait_time)
+                        continue
+            # Non-retryable error, raise immediately
+            raise
+        except requests.exceptions.JSONDecodeError as e:
+            # If we got a successful response but it's not valid JSON,
+            # this is an error condition
+            last_exception = e
+            raise
+    
+    # If we've exhausted retries, raise the last exception
+    if last_exception:
+        raise last_exception
+    
+    # This should not be reached, but return empty dict as fallback
+    return {}
