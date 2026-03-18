@@ -56,10 +56,7 @@ def create_data_table_row(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}/dataTableRows"
   body = {"values": row_values}
-
-  response = None
 
   for _ in range(max(max_retries, 0) + 1):
     response = http_session.request(method="POST", url=url, json=body)
