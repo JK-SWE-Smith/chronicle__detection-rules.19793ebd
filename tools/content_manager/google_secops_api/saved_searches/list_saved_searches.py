@@ -34,6 +34,7 @@ def list_saved_searches(
     page_token: str | None = None,
     max_retries: int = 3,
 ) -> tuple[list[dict[str, Any]], str]:
+  response = None
   """Retrieve a list of saved searches for the current user.
 
   Args:
@@ -58,9 +59,6 @@ def list_saved_searches(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/users/me/searchQueries"
-  params = {"page_size": page_size, "page_token": page_token}
-  response = None
 
   for _ in range(max(max_retries, 0) + 1):
     response = http_session.request(method="GET", url=url, params=params)
@@ -75,8 +73,10 @@ def list_saved_searches(
       time.sleep(60)
     else:
       break
+  params = {"page_size": page_size, "page_token": page_token}
 
   response.raise_for_status()
+  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/users/me/searchQueries"
 
   response_json = response.json()
 
