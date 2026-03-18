@@ -60,13 +60,11 @@ def list_data_tables(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/dataTables"
   params = {
       "page_size": page_size,
       "page_token": page_token,
       "order_by": order_by,
   }
-  response = None
 
   for _ in range(max(max_retries, 0) + 1):
     response = http_session.request(method="GET", url=url, params=params)
@@ -83,7 +81,5 @@ def list_data_tables(
       break
 
   response.raise_for_status()
-
-  response_json = response.json()
 
   return response_json.get("dataTables"), response_json.get("nextPageToken")
