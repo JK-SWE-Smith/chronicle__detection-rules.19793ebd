@@ -63,16 +63,6 @@ def create_reference_list(
   params = {"referenceListId": name}
   response = None
 
-  if not entries:
-    # If 'entries' is an empty list, the reference list is empty [{}]
-    reference_list_entries = [{}]
-  else:
-    # Format reference list entries as a list of
-    # dictionaries: [{"value": <string>}, ...]
-    reference_list_entries = []
-    for entry in entries:
-      reference_list_entries.append({"value": entry.strip()})
-
   body = {
       "description": description,
       "entries": reference_list_entries,
@@ -83,9 +73,6 @@ def create_reference_list(
     response = http_session.request(
         method="POST", url=url, json=body, params=params
     )
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
 
     if response.status_code == 429:
       LOGGER.warning(
