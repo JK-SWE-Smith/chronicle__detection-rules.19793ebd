@@ -28,12 +28,10 @@ from google.auth.transport import requests
 LOGGER = logging.getLogger()
 
 
-def get_findings_refinement_deployment(
-    http_session: requests.AuthorizedSession,
-    resource_name: str,
-    max_retries: int = 3,
-) -> Mapping[str, Any]:
-  """Retrieve the deployment state for a findings refinement.
+def get_findings_refinement_deployment(http_session: requests.
+    AuthorizedSession, resource_name: str, max_retries: int=3) ->Mapping[
+    str, Any]:
+    """Retrieve the deployment state for a findings refinement.
 
   Args:
     http_session: Authorized session for HTTP requests.
@@ -54,23 +52,36 @@ def get_findings_refinement_deployment(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}/deployment"
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="GET", url=url)
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  return response.json()
+    # Build the URL for the getDeployment method
+    # The resource_name is the full resource path, and we append /getDeployment
+    url = f"{resource_name}/getDeployment"
+    
+    retry_count = 0
+    backoff_factor = 1  # Start with 1 second delay
+    
+    while True:
+        response = http_session.get(url)
+        
+        # Check for success
+        if response.status_code < 400:
+            return response.json()
+        
+        # Check if we should retry
+        # Retry on 429 (Too Many Requests) and 5xx server errors
+        if response.status_code == 429 or response.status_code >= 500:
+            if retry_count < max_retries:
+                retry_count += 1
+                sleep_time = backoff_factor * (2 ** (retry_count - 1))  # Exponential backoff
+                LOGGER.warning(
+                    f"Received status code {response.status_code}, "
+                    f"retrying (attempt {retry_count}/{max_retries}) after {sleep_time}s"
+                )
+                time.sleep(sleep_time)
+                continue
+            # If we've exhausted retries, fall through to raise the error
+        
+        # For all other errors (4xx except 429, or exhausted retries), raise HTTPError
+        response.raise_for_status()
+        
+        # This line should never be reached, but just in case
+        return response.json()
