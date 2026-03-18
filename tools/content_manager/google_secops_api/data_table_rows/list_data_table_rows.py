@@ -64,7 +64,6 @@ def list_data_table_rows(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}/dataTableRows"
   params = {
       "page_size": page_size,
       "page_token": page_token,
