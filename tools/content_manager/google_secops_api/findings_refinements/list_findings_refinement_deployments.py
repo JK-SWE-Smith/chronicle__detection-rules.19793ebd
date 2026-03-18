@@ -63,7 +63,6 @@ def list_findings_refinement_deployments(
   response = None
 
   for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="GET", url=url, params=params)
 
     if response.status_code >= 400:
       LOGGER.warning(response.text)
