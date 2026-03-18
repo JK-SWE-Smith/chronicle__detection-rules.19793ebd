@@ -63,7 +63,6 @@ def list_rules(
     JSON.
   """
   url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/rules"
-  params = {"page_size": page_size, "page_token": page_token, "view": view}
   response = None
 
   for _ in range(max(max_retries, 0) + 1):
@@ -81,7 +80,5 @@ def list_rules(
       break
 
   response.raise_for_status()
-
-  response_json = response.json()
 
   return response_json.get("rules"), response_json.get("nextPageToken")
