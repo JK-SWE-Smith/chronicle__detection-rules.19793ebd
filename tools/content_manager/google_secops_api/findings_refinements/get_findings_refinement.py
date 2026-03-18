@@ -33,6 +33,23 @@ def get_findings_refinement(
     resource_name: str,
     max_retries: int = 3,
 ) -> Mapping[str, Any]:
+  response = None
+
+  response.raise_for_status()
+
+  for _ in range(max(max_retries, 0) + 1):
+    response = http_session.request(method="GET", url=url)
+
+    if response.status_code >= 400:
+      LOGGER.warning(response.text)
+
+    if response.status_code == 429:
+      LOGGER.warning(
+          "API rate limit exceeded. Sleeping for 60s before retrying"
+      )
+      time.sleep(60)
+    else:
+      break
   """Retrieves a single findings refinement.
 
   Args:
@@ -56,23 +73,6 @@ def get_findings_refinement(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="GET", url=url)
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
 
   return response.json()
+  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
