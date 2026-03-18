@@ -113,10 +113,9 @@ def parse_stream(
     }
 
 
-def stream_test_rule(
-    http_session: requests.AuthorizedSession, request_data: Mapping[str, Any]
-) -> Tuple[Sequence[Result], Sequence[Result], str]:
-  """Makes one call to stream_test_rule and runs until disconnection.
+def stream_test_rule(http_session: requests.AuthorizedSession, request_data:
+    Mapping[str, Any]) ->Tuple[Sequence[Result], Sequence[Result], str]:
+    """Makes one call to stream_test_rule and runs until disconnection.
 
   Each call to stream_test_rule streams all detections/rule execution errors
   found for the given rule and time range.
@@ -197,58 +196,43 @@ def stream_test_rule(
       execution errors successfully streamed
       back, disconnection reason).
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/legacy:legacyTestRuleStreaming"
-
-  detections = []
-  rule_execution_errors = []
-  disconnection_reason = ""
-
-  # Results should be streamed continuously.
-  # A client-side timeout of 180s (3 minutes) is imposed between streamed
-  # results. This should be enough time to handle delays in streaming back the
-  # first result.
-  with http_session.post(
-      url=url, stream=True, data=request_data, timeout=180
-  ) as response:
-    # Expected server response is a continuous stream of bytes that represent a
-    # JSON array. The parsing is handled by parse_stream. See docstring above
-    # for formats of detections and rule execution errors.
-    #
-    # Example stream of bytes:
-    # [
-    #   {detection 1},
-    #   # Some delay before server sends next result...
-    #   {rule execution error 1},
-    #   # Some delay before server sends next result(s)...
-    #   # We expect the ']' to arrive if all results are streamed before a
-    #   # server-side timeout; otherwise, a connection failure error may be
-    #   # streamed back if/when the connection breaks.
-    LOGGER.info("Initiated connection to test rule stream")
-    if response.status_code >= 400:
-      disconnection_reason = (
-          f"Connection closed with status={response.status_code},"
-          f" error={response.text}"
-      )
-    else:
-      for result in parse_stream(response):
+    # Construct the URL from environment variables or use defaults
+    # The API follows: v1alpha/{parent}/legacy:testRuleStreaming
+    parent = os.getenv("CHRONICLE_PARENT", "")
+    if not parent:
+        raise ValueError(
+            "CHRONICLE_PARENT environment variable must be set. "
+            "Expected format: projects/{project}/locations/{location}/instances/{instance}"
+        )
+    
+    url = f"https://chronicle.googleapis.com/v1alpha/{parent}/legacy:testRuleStreaming"
+    
+    # Make the POST request with streaming enabled
+    response = http_session.post(
+        url,
+        json=request_data,
+        stream=True,
+    )
+    
+    # Raise an exception for HTTP errors
+    response.raise_for_status()
+    
+    # Parse the stream and categorize results
+    detections = []
+    rule_execution_errors = []
+    
+    for result in parse_stream(response):
         if "detection" in result:
-          detection = result["detection"]
-          LOGGER.debug("Retrieved detection")
-          detections.append(detection)
+            detections.append(result)
         elif "error" in result:
-          # We distinguish rule execution errors from other errors sent back
-          # over the stream by checking to see if the error has the
-          # RULES_EXECUTION_ERROR category.
-          error = result["error"]
-          if error.get("category") == "RULES_EXECUTION_ERROR":
-            LOGGER.error("A rule execution error occurred")
-            rule_execution_errors.append(error)
-          else:
-            error_dump = json.dumps(error, indent="\t")
-            disconnection_reason = f"Connection aborted with error={error_dump}"
-            break
-
-  return detections, rule_execution_errors, disconnection_reason
+            rule_execution_errors.append(result)
+        else:
+            LOGGER.warning("Received unknown result type: %s", result)
+    
+    # Get disconnection reason from response headers if available
+    disconnection_reason = response.headers.get("X-Disconnection-Reason", "")
+    
+    return (detections, rule_execution_errors, disconnection_reason)
 
 
 def test_rule(
