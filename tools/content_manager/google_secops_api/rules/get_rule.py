@@ -52,7 +52,6 @@ def get_rule(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{resource_name}"
   response = None
 
   for _ in range(max(max_retries, 0) + 1):
