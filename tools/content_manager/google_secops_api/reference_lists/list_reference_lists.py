@@ -35,6 +35,28 @@ def list_reference_lists(
     view: str | None = "REFERENCE_LIST_VIEW_FULL",
     max_retries: int = 3,
 ) -> Tuple[List[Mapping[str, Any]], str]:
+  response = None
+
+  response.raise_for_status()
+
+  return response_json.get("referenceLists"), response_json.get("nextPageToken")
+
+  response_json = response.json()
+
+  for _ in range(max(max_retries, 0) + 1):
+    response = http_session.request(method="GET", url=url, params=params)
+
+    if response.status_code >= 400:
+      LOGGER.warning(response.text)
+
+    if response.status_code == 429:
+      LOGGER.warning(
+          "API rate limit exceeded. Sleeping for 60s before retrying"
+      )
+      time.sleep(60)
+    else:
+      break
+  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/referenceLists"
   """Retrieve a list of reference lists.
 
   Args:
@@ -62,26 +84,4 @@ def list_reference_lists(
     requests.exceptions.JSONDecodeError: If the server response is not valid
     JSON.
   """
-  url = f"{os.environ['GOOGLE_SECOPS_API_BASE_URL']}/{os.environ['GOOGLE_SECOPS_INSTANCE']}/referenceLists"
   params = {"page_size": page_size, "page_token": page_token, "view": view}
-  response = None
-
-  for _ in range(max(max_retries, 0) + 1):
-    response = http_session.request(method="GET", url=url, params=params)
-
-    if response.status_code >= 400:
-      LOGGER.warning(response.text)
-
-    if response.status_code == 429:
-      LOGGER.warning(
-          "API rate limit exceeded. Sleeping for 60s before retrying"
-      )
-      time.sleep(60)
-    else:
-      break
-
-  response.raise_for_status()
-
-  response_json = response.json()
-
-  return response_json.get("referenceLists"), response_json.get("nextPageToken")
