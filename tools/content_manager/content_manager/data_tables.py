@@ -203,8 +203,6 @@ class DataTables:
 
     data_table_names = []
 
-    # Raise an exception if a data table config entry is found that doesn't
-    # have a corresponding csv file in the data tables dir
     for data_table_file_path in data_table_files:
       data_table_names.append(data_table_file_path.stem)
     for key in data_table_config:
@@ -214,8 +212,6 @@ class DataTables:
             f" {data_tables_dir}"
         )
 
-    # Raise an exception if the csv file for the data table does not have a
-    # corresponding entry in the data table config file
     for data_table_file_path in data_table_files:
       data_table_name = data_table_file_path.stem
       if data_table_config.get(data_table_name) is None:
@@ -295,7 +291,6 @@ class DataTables:
     parsed_columns = []
 
     for column in columns:
-      # This column should have an index of 0 (it's the first column)
       if column.get("columnIndex") is None:
         column["columnIndex"] = 0
 
@@ -418,7 +413,6 @@ class DataTables:
             next_page_token,
         )
       else:
-        # Break if there are no more pages of data tables to retrieve
         break
 
     raw_data_tables_count = len(raw_data_tables)
@@ -453,7 +447,7 @@ class DataTables:
     """
     data_table_file_path = DATA_TABLES_DIR / f"{data_table_name}.csv"
     if write_to_file:
-      data_table_file_path.touch()  # Create an empty file
+      data_table_file_path.touch()
 
       LOGGER.info(
           "Attempting to retrieve all rows for data table %s from Google SecOps"
@@ -499,11 +493,9 @@ class DataTables:
             next_page_token,
         )
       else:
-        # Break if there are no more pages of data table rows to retrieve
         break
 
     if write_to_file:
-      # Write the rows to the open file
       LOGGER.info(
           "Attempting to write %s data table rows to file %s",
           len(row_values),
@@ -523,9 +515,6 @@ class DataTables:
       data_table_2_row_values: Sequence[str],
   ) -> bool:
     """Compare the content (row values) of two data tables."""
-    # When a data table is created in Google SecOps, the original order of the
-    # rows is not preserved. Create a set to compare the contents (row values)
-    # of the local and remote data table
     data_table_1_set = {
         tuple(row_values) for row_values in data_table_1_row_values
     }
@@ -534,10 +523,9 @@ class DataTables:
     }
 
     if data_table_1_set == data_table_2_set:
-      return False
-    else:
-      # Return True if the content of the two data tables is different.
       return True
+    else:
+      return False
 
   @classmethod
   def update_remote_data_tables(
@@ -567,16 +555,12 @@ class DataTables:
         http_session=http_session
     )
 
-    # Create a dictionary containing the remote data tables using the
-    # data table's name as the key for each item.
     remote_data_tables_dict = {}
 
     if remote_data_tables.data_tables:
       for remote_data_table in remote_data_tables.data_tables:
         remote_data_tables_dict[remote_data_table.name] = remote_data_table
 
-    # Keep track of data table updates to log a final summary of changes
-    # made.
     update_summary = {
         "created": [],
         "config_updated": [],
@@ -587,8 +571,6 @@ class DataTables:
       update_remote_data_table_config = False
 
       if data_table_name not in remote_data_tables_dict:
-        # A new data table will be created if a remote data table isn't
-        # found with the same name
         LOGGER.info(
             "Local data table name %s not found in remote data tables."
             " Creating a new data table",
@@ -603,18 +585,12 @@ class DataTables:
             file_path=DATA_TABLES_DIR / f"{data_table_name}.csv",
             row_time_to_live=local_data_table.get("row_time_to_live"),
         )
-        # The upload data table API method returns an Operation object that can
-        # be monitored for completion Reference:
-        # https://cloud.google.com/chronicle/docs/reference/rest/Shared.Types/ListOperationsResponse#Operation
         LOGGER.info("Upload data table response: %s", response)
         update_summary["created"].append(data_table_name)
 
       if data_table_name in remote_data_tables_dict:
-        # Data table exists in Google SecOps with same name as local
-        # data table.
         remote_data_table = remote_data_tables_dict[data_table_name]
 
-        # Check if the data table's description should be updated
         LOGGER.debug(
             "Data table %s - Comparing the description of the local and"
             " remote data table",
@@ -628,7 +604,6 @@ class DataTables:
           )
           update_remote_data_table_config = True
 
-        # Check if the data table's row time-to-live should be updated
         LOGGER.debug(
             "Data table %s - Comparing the row time-to-live of the local and"
             " remote data table",
@@ -661,9 +636,6 @@ class DataTables:
           )
           update_summary["config_updated"].append(data_table_name)
 
-        # Compare the content (rows) in the local and remote data table to
-        # determine whether the rows in the data table in Google SecOps should
-        # be updated
         remote_data_table_rows = DataTables.get_remote_data_table_rows(
             http_session=http_session,
             data_table_name=data_table_name,
@@ -671,7 +643,6 @@ class DataTables:
         )
 
         data_table_file_path = DATA_TABLES_DIR / f"{data_table_name}.csv"
-        # Read in the contents of the csv file
         with open(data_table_file_path, "r", encoding="utf-8") as f:
           reader = csv.reader(f)
           local_data_table_rows = list(reader)
@@ -724,15 +695,6 @@ class DataTables:
     Returns:
       None.
     """
-    # As of 5/13/2025, API methods do not exist to delete all rows from an
-    # existing data table and update the rows of the data table by uploading
-    # a file. We are using the dataTableRows.bulkReplace method to replace all
-    # rows in the remote data table with a maximum of 1,000 new rows from the
-    # local data table file. If the local data table file contains more than
-    # 1,000 rows, the dataTableRows.bulkCreate API method is then used to
-    # populate the data table with the remaining rows.
-    # Replacing the rows in the data tables in Google SecOps based on local
-    # files each time will reset the time-to-live (TTL) timer for each row.
     total_row_count = len(row_values)
     LOGGER.debug(
         "Local data table %s contains %s rows", data_table_name, total_row_count
@@ -747,10 +709,6 @@ class DataTables:
       )
       raise ValueError(f"No rows found in local data table {data_table_name}")
 
-    # Use the dataTableRows.bulkReplace API method to replace all rows in the
-    # data table with a maximum of 1,000 rows. The remaining rows (if there are
-    # more than 1,000) will be written using the dataTableRows.bulkCreate API
-    # method
     rows_to_create = row_values[:1000]
     LOGGER.debug(
         "Attempting to replace all rows in data table %s with %s rows",
@@ -769,11 +727,7 @@ class DataTables:
         len(rows_to_create),
     )
 
-    # Use the dataTableRows.bulkCreate API method to populate the data table
-    # with the remaining rows from the local file (if there are any). Maximum
-    # of 1,000 rows per request.
     if total_row_count > 1000:
-      # Store the remaining number of rows that need to be created
       rows_to_create = row_values[1000:]
 
       LOGGER.info(
@@ -787,7 +741,7 @@ class DataTables:
         batch = rows_to_create[start_index:end_index]
         LOGGER.debug(
             "Attempting to create rows %s-%s in data table %s",
-            start_index + 1001,  # Adjust for the initial 1000 rows
+            start_index + 1001,
             end_index + 1000,
             data_table_name,
         )
